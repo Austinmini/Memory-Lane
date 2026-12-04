@@ -191,7 +191,7 @@ export const ReminderCard: React.FC<ReminderCardProps> = ({
               { color: isCompleted ? Colors.textInverse : Colors.success, marginLeft: Spacing.xs + 2 },
             ]}
           >
-            {isCompleted ? 'Done' : 'Mark Done'}
+            {isCompleted ? 'Undo' : 'Mark Done'}
           </Text>
         </TouchableOpacity>
       </View>

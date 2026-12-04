@@ -173,8 +173,7 @@ export async function scheduleReminderNotification(
   }
 
   try {
-    const notificationId = await Notifications.scheduleNotificationAsync({
-      content: {
+    const content = {
         title,
         body: reminder.spokenMessage,
         sound: true,
@@ -187,14 +186,44 @@ export async function scheduleReminderNotification(
           timeOfDay: reminder.timeOfDay,
           audioUri: reminder.audioUri || null,
         },
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.DAILY,
-        hour,
-        minute,
-        channelId: REMINDERS_CHANNEL_ID,
-      },
-    });
+      } as const;
+    const exception = await ReminderRepository.todayException(reminder.id);
+    const now = new Date();
+    const normal = new Date(now);
+    normal.setHours(hour, minute, 0, 0);
+    const triggers: Notifications.NotificationTriggerInput[] = [];
+    if (!exception || normal <= now) {
+      triggers.push({ type: Notifications.SchedulableTriggerInputTypes.DAILY, hour, minute, channelId: REMINDERS_CHANNEL_ID });
+    } else {
+      // Weekly alarms preserve the other six weekdays even while the app is closed.
+      for (let weekday = 1; weekday <= 7; weekday++) {
+        if (weekday !== now.getDay() + 1) triggers.push({
+          type: Notifications.SchedulableTriggerInputTypes.WEEKLY, weekday, hour, minute, channelId: REMINDERS_CHANNEL_ID
+        });
+      }
+      for (let week = 1; week <= 4; week++) {
+        const date = new Date(normal);
+        date.setDate(date.getDate() + week * 7);
+        triggers.push({ type: Notifications.SchedulableTriggerInputTypes.DATE, date, channelId: REMINDERS_CHANNEL_ID });
+      }
+    }
+    const ids: string[] = [];
+    try {
+      for (const trigger of triggers) ids.push(await Notifications.scheduleNotificationAsync({ content, trigger }));
+      if (exception?.movedTime) {
+        const moved = parseTimeString(exception.movedTime);
+        const date = new Date(now);
+        date.setHours(moved.hour, moved.minute, 0, 0);
+        if (date > now) ids.push(await Notifications.scheduleNotificationAsync({
+          content: { ...content, data: { ...content.data, timeOfDay: exception.movedTime } },
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, channelId: REMINDERS_CHANNEL_ID }
+        }));
+      }
+    } catch (error) {
+      await Promise.all(ids.map(id => Notifications.cancelScheduledNotificationAsync(id)));
+      throw error;
+    }
+    const notificationId = ids.join('|');
 
     await ReminderRepository.update(reminder.id, { notificationId });
     return notificationId;
@@ -220,7 +249,7 @@ export async function cancelReminderNotification(notificationId: string): Promis
   }
 
   try {
-    await Notifications.cancelScheduledNotificationAsync(notificationId);
+    await Promise.all(notificationId.split('|').map(id => Notifications.cancelScheduledNotificationAsync(id)));
   } catch (err) {
     console.warn(`[notificationService] Failed to cancel notification ${notificationId}:`, err);
   }

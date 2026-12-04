@@ -441,6 +441,27 @@ export const EditReminderScreen: React.FC<EditReminderScreenProps> = ({
     );
   };
 
+  async function changeToday(time: string | null) {
+    if (!reminder || isSaving) return;
+    if (time && time <= new Date().toTimeString().slice(0, 5)) {
+      Alert.alert('Choose a later time today');
+      return;
+    }
+    setIsSaving(true);
+    try {
+      await ReminderRepository.changeToday(reminder.id, time);
+      const fresh = await ReminderRepository.getById(reminder.id);
+      const scheduled = fresh && await scheduleReminderNotification(fresh);
+      Alert.alert(scheduled ? 'Today updated' : 'Today updated, but the alert could not be scheduled',
+        `${time ? 'Moved to ' + formatDisplayTime(time) : 'Skipped today'}. Tomorrow is still ${formatDisplayTime(reminder.timeOfDay)}.`);
+      onSave?.(reminder);
+    } catch {
+      Alert.alert('Could not finish updating this routine');
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
   const displayFormattedTime = formatDisplayTime(timeOfDay);
 
   return (
@@ -827,6 +848,14 @@ export const EditReminderScreen: React.FC<EditReminderScreenProps> = ({
           />
         </View>
 
+        {reminder?.repeatDaily && reminder.isEnabled ? <View>
+          <TouchableOpacity disabled={isSaving} style={styles.outlineButton} onPress={() => changeToday(timeOfDay)}>
+            <Text style={styles.outlineButtonText}>Move today only to {displayFormattedTime}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity disabled={isSaving} style={styles.outlineButton} onPress={() => changeToday(null)}>
+            <Text style={styles.outlineButtonText}>Skip today only</Text>
+          </TouchableOpacity>
+        </View> : null}
         {/* Delete Button (Edit Mode Only) */}
         {isEditing && (
           <TouchableOpacity

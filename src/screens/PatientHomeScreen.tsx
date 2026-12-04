@@ -12,7 +12,7 @@ import { Colors, Typography, Spacing, Radius, TouchTargets } from '../constants'
 import { MemoryRecord, ReminderRecord } from '../db/types';
 import { HeaderTimeWidget } from '../components/HeaderTimeWidget';
 import { MemoryCarousel } from '../components/MemoryCarousel';
-import { ReminderCard } from '../components/ReminderCard';
+import { ReminderCard, formatDisplayTime } from '../components/ReminderCard';
 import { CaregiverLockModal } from '../components/CaregiverLockModal';
 import { VoicePromptModal } from '../components/VoicePromptModal';
 import { speakCalmly, stopSpeaking } from '../services/speechService';
@@ -50,6 +50,14 @@ export const PatientHomeScreen: React.FC<PatientHomeScreenProps> = ({
   // Filter enabled reminders
   const activeReminders = reminders.filter((r) => r.isEnabled === 1);
   const completedCount = activeReminders.filter((r) => r.isCompletedToday === 1).length;
+  const [focusNext, setFocusNext] = useState(false);
+  const [clock, setClock] = useState(() => new Date().toTimeString().slice(0, 5));
+  React.useEffect(() => {
+    const timer = setInterval(() => setClock(new Date().toTimeString().slice(0, 5)), 10000);
+    return () => clearInterval(timer);
+  }, []);
+  const next = activeReminders.find(r => !r.isCompletedToday && r.timeOfDay >= clock);
+  const nextText = next ? `${next.title} at ${formatDisplayTime(next.timeOfDay)}` : 'No more upcoming routines today';
   const totalCount = activeReminders.length;
   const isAllCompleted = totalCount > 0 && completedCount === totalCount;
 
@@ -256,7 +264,15 @@ export const PatientHomeScreen: React.FC<PatientHomeScreenProps> = ({
         )}
 
         {/* Routine Cards List */}
-        {activeReminders.length > 0 ? (
+        <TouchableOpacity accessibilityRole="button" style={styles.emptyCard} onPress={() => setFocusNext(!focusNext)}>
+          <Text style={Typography.h3}>{focusNext ? 'Show full schedule' : 'Show next up'}</Text>
+        </TouchableOpacity>
+        {focusNext ? <View style={styles.emptyCard}>
+          <Text style={Typography.h3}>{nextText}</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={() => speakCalmly(nextText)}>
+            <Text style={Typography.h3}>Read aloud</Text>
+          </TouchableOpacity>
+        </View> : activeReminders.length > 0 ? (
           activeReminders.map((reminder) => (
             <ReminderCard
               key={reminder.id}

@@ -1,3 +1,4 @@
+import { localDay } from './src/db/reminderRepository';
 import React, { useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -191,7 +192,7 @@ export default function App() {
   }, []);
 
   const handleToggleReminder = async (item: ReminderRecord) => {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = localDay();
     if (item.isCompletedToday) {
       await ReminderRepository.update(item.id, { isCompletedToday: 0 });
     } else {
@@ -220,7 +221,7 @@ export default function App() {
 
   const handleAcknowledgeVoiceModal = async (reminder: ReminderRecord | null) => {
     if (reminder && reminder.id) {
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = localDay();
       await ReminderRepository.markCompleted(reminder.id, todayStr);
       const updated = await ReminderRepository.getAll();
       setReminders(updated);
@@ -289,6 +290,26 @@ export default function App() {
     setAppMode('patient');
   };
 
+  const [todayReminders, setTodayReminders] = useState<ReminderRecord[]>([]);
+  useEffect(() => {
+    if (loading) return;
+    let active = true;
+    let day = new Date().toDateString();
+    async function refresh() {
+      const rows = await ReminderRepository.forToday();
+      if (active) setTodayReminders(rows);
+    }
+    void refresh();
+    const timer = setInterval(() => {
+      if (day !== new Date().toDateString()) {
+        day = new Date().toDateString();
+        void refresh();
+        void syncAllReminderNotifications();
+      }
+    }, 10000);
+    return () => { active = false; clearInterval(timer); };
+  }, [loading, reminders]);
+
   if (loading) {
     return (
       <SafeAreaProvider>
@@ -312,7 +333,7 @@ export default function App() {
           <StatusBar hidden={true} />
           <PictureFrameScreen
             memories={memories}
-            reminders={reminders}
+            reminders={todayReminders}
             onExit={() => setAppMode('patient')}
             onToggleReminder={handleToggleReminder}
           />
@@ -329,7 +350,7 @@ export default function App() {
       {appMode === 'patient' ? (
         <PatientHomeScreen
           memories={memories}
-          reminders={reminders}
+          reminders={todayReminders}
           onToggleReminder={handleToggleReminder}
           onOpenCaregiverMode={() => setAppMode('caregiver')}
           onOpenPictureFrame={() => setAppMode('frame')}

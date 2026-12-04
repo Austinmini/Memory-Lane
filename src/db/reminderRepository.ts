@@ -2,7 +2,30 @@ import { getDatabase, initDatabase } from './database';
 import { ReminderRecord } from './types';
 import { INITIAL_REMINDERS, RECOMMENDED_ROUTINES } from '../constants/defaultData';
 
+export function localDay() {
+  const now = new Date();
+  return [now.getFullYear(), String(now.getMonth()+1).padStart(2,'0'), String(now.getDate()).padStart(2,'0')].join('-');
+}
+
 export const ReminderRepository = {
+  async changeToday(id: string, time: string | null) {
+    const db = await getDatabase();
+    await db.runAsync('INSERT OR REPLACE INTO routine_exceptions VALUES (?, ?, ?)', [id, localDay(), time]);
+  },
+
+  async todayException(id: string) {
+    const db = await getDatabase();
+    return db.getFirstAsync<{ movedTime: string | null }>('SELECT movedTime FROM routine_exceptions WHERE reminderId=? AND day=?', [id, localDay()]);
+  },
+
+  async forToday() {
+    const db = await getDatabase();
+    await this.resetCompletionIfNewDay(localDay());
+    const rows = await db.getAllAsync<ReminderRecord & {movedTime: string | null}>(
+      `SELECT r.*, e.movedTime FROM reminders r LEFT JOIN routine_exceptions e ON e.reminderId=r.id AND e.day=?
+       WHERE e.reminderId IS NULL OR e.movedTime IS NOT NULL ORDER BY COALESCE(e.movedTime,r.timeOfDay)`, [localDay()]);
+    return rows.map(r => ({...r, timeOfDay: r.movedTime ?? r.timeOfDay}));
+  },
   /**
    * Fetch all reminders, ordered by time of day (e.g. 08:30 -> 20:30).
    */

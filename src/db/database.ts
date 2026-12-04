@@ -54,6 +54,12 @@ export async function initDatabase(): Promise<SQLite.SQLiteDatabase> {
       updatedAt INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS routine_exceptions (
+      reminderId TEXT PRIMARY KEY REFERENCES reminders(id) ON DELETE CASCADE,
+      day TEXT NOT NULL,
+      movedTime TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS app_settings (
       key TEXT PRIMARY KEY NOT NULL,
       value TEXT NOT NULL
