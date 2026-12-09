@@ -2,6 +2,11 @@ import { getDatabase, initDatabase } from './database';
 import { ReminderRecord } from './types';
 import { INITIAL_REMINDERS, RECOMMENDED_ROUTINES } from '../constants/defaultData';
 
+const editableFields = [
+  'title', 'category', 'timeOfDay', 'spokenMessage', 'repeatDaily', 'isEnabled',
+  'isCompletedToday', 'lastCompletedDate', 'notificationId', 'audioUri',
+] as const;
+
 export function localDay() {
   const now = new Date();
   return [now.getFullYear(), String(now.getMonth()+1).padStart(2,'0'), String(now.getDate()).padStart(2,'0')].join('-');
@@ -20,10 +25,11 @@ export const ReminderRepository = {
 
   async forToday() {
     const db = await getDatabase();
-    await this.resetCompletionIfNewDay(localDay());
+    const day = localDay();
+    await this.resetCompletionIfNewDay(day);
     const rows = await db.getAllAsync<ReminderRecord & {movedTime: string | null}>(
       `SELECT r.*, e.movedTime FROM reminders r LEFT JOIN routine_exceptions e ON e.reminderId=r.id AND e.day=?
-       WHERE e.reminderId IS NULL OR e.movedTime IS NOT NULL ORDER BY COALESCE(e.movedTime,r.timeOfDay)`, [localDay()]);
+       WHERE e.reminderId IS NULL OR e.movedTime IS NOT NULL ORDER BY COALESCE(e.movedTime,r.timeOfDay)`, [day]);
     return rows.map(r => ({...r, timeOfDay: r.movedTime ?? r.timeOfDay}));
   },
   /**
@@ -99,44 +105,28 @@ export const ReminderRepository = {
    * Update existing reminder fields.
    */
   async update(id: string, updates: Partial<Omit<ReminderRecord, 'id' | 'createdAt'>>): Promise<void> {
+    const fields = editableFields.filter(field => updates[field] !== undefined);
+    if (!fields.length) return;
     const db = await getDatabase();
-    const existing = await this.getById(id);
-    if (!existing) return;
-
-    const merged = { ...existing, ...updates, updatedAt: Date.now() };
-
+    const assignments = fields.map(field => `${field} = ?`).join(', ');
     await db.runAsync(
-      `UPDATE reminders
-       SET title = ?, category = ?, timeOfDay = ?, spokenMessage = ?, repeatDaily = ?, isEnabled = ?, isCompletedToday = ?, lastCompletedDate = ?, notificationId = ?, audioUri = ?, updatedAt = ?
-       WHERE id = ?;`,
-      [
-        merged.title,
-        merged.category,
-        merged.timeOfDay,
-        merged.spokenMessage,
-        merged.repeatDaily,
-        merged.isEnabled,
-        merged.isCompletedToday,
-        merged.lastCompletedDate,
-        merged.notificationId,
-        merged.audioUri !== undefined ? merged.audioUri : (existing.audioUri || null),
-        merged.updatedAt,
-        id,
-      ]
+      `UPDATE reminders SET ${assignments}, updatedAt = ? WHERE id = ?;`,
+      [...fields.map(field => updates[field] ?? null), Date.now(), id],
     );
   },
 
   /**
-   * Mark reminder as completed for today.
+   * Record or undo completion for the current day without changing schedule fields.
    */
-  async markCompleted(id: string, todayDateStr: string): Promise<void> {
+  async setCompleted(id: string, completed: boolean, day = localDay()): Promise<void> {
     const db = await getDatabase();
-    await db.runAsync(
+    const result = await db.runAsync(
       `UPDATE reminders
-       SET isCompletedToday = 1, lastCompletedDate = ?, updatedAt = ?
+       SET isCompletedToday = ?, lastCompletedDate = ?, updatedAt = ?
        WHERE id = ?;`,
-      [todayDateStr, Date.now(), id]
+      [completed ? 1 : 0, completed ? day : null, Date.now(), id]
     );
+    if (!result.changes) throw new Error('Reminder no longer exists');
   },
 
   /**
@@ -147,7 +137,7 @@ export const ReminderRepository = {
     await db.runAsync(
       `UPDATE reminders
        SET isCompletedToday = 0, updatedAt = ?
-       WHERE lastCompletedDate IS NOT NULL AND lastCompletedDate != ?;`,
+       WHERE isCompletedToday != 0 AND lastCompletedDate IS NOT NULL AND lastCompletedDate != ?;`,
       [Date.now(), todayDateStr]
     );
   },

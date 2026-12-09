@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -10,11 +10,11 @@ import {
   Alert,
   Linking,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Typography, Spacing, Radius, TouchTargets, resolveMemoryImageSource } from '../constants';
 import { MemoryRecord, ReminderRecord } from '../db/types';
-import { formatDisplayTime } from '../components/ReminderCard';
+import { formatDisplayTime } from '../constants/reminderPresentation';
 import {
   speakCalmly,
   speakMemory,
@@ -46,6 +46,11 @@ export interface CaregiverDashboardScreenProps {
 }
 
 type DashboardTab = 'memories' | 'routines' | 'settings';
+const dashboardTabs: { id: DashboardTab; label: string }[] = [
+  { id: 'memories', label: 'Memories' },
+  { id: 'routines', label: 'Routines' },
+  { id: 'settings', label: 'Settings' },
+];
 
 export const CaregiverDashboardScreen: React.FC<CaregiverDashboardScreenProps> = ({
   memories,
@@ -65,6 +70,11 @@ export const CaregiverDashboardScreen: React.FC<CaregiverDashboardScreenProps> =
   onResetRemindersToDefault,
 }) => {
   const [activeTab, setActiveTab] = useState<DashboardTab>('memories');
+  const { width, fontScale } = useWindowDimensions();
+  const stackTabs = (width - 2 * Spacing.md) / fontScale < 275;
+  const stackActions = (width - 4 * Spacing.md) / fontScale < 275;
+  const stackSettingsActions = (width - 4 * Spacing.md) / fontScale < 380;
+  const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const [syncingNotifications, setSyncingNotifications] = useState(false);
   const [syncSuccessMessage, setSyncSuccessMessage] = useState<string>('');
   const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false);
@@ -230,153 +240,81 @@ export const CaregiverDashboardScreen: React.FC<CaregiverDashboardScreenProps> =
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.container}>
+    <View style={styles.screen}>
+      <ScrollView ref={scrollRef} contentContainerStyle={styles.container}>
         {/* Navigation & Status Header */}
-        <View style={styles.topNavRow}>
-          <TouchableOpacity
-            style={styles.backButton}
-            onPress={handlePressReturnToPatient}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel="Return to Patient Home View"
-          >
-            <Text style={styles.backButtonText}>← Patient View</Text>
-          </TouchableOpacity>
-
-          <View style={styles.caregiverBadge}>
-            <Text style={styles.caregiverBadgeText}>🔒 Caregiver Mode</Text>
-          </View>
-        </View>
+        <TouchableOpacity
+          style={styles.backButton}
+          onPress={handlePressReturnToPatient}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Return to Patient Home View"
+        >
+          <Text style={styles.backButtonText}>← Patient View</Text>
+        </TouchableOpacity>
 
         {/* Dashboard Title */}
         <View style={styles.titleSection}>
-          <Text style={[Typography.h1, { color: Colors.primary }]}>
+          <Text accessibilityRole="header" style={[Typography.h1, { color: Colors.primary }]}>
             Caregiver Dashboard
-          </Text>
-          <Text style={[Typography.caption, { color: Colors.textSecondary, marginTop: Spacing.xs }]}>
-            Manage family memories, daily routine reminders, and device settings.
           </Text>
         </View>
 
-        {/* Special Callout for Caregiver Setup */}
-        {!isChecklistDismissed && (
-          <View style={styles.setupCalloutCard}>
-            <View style={styles.setupCalloutHeaderRow}>
-              <Text style={styles.setupCalloutIcon}>✨</Text>
-              <View style={{ flex: 1 }}>
-                <Text style={[Typography.h3, { color: Colors.primary }]}>
-                  Welcome! Setup Your Loved One's Companion
-                </Text>
-                <Text style={[Typography.caption, { color: Colors.textSecondary, marginTop: 2, lineHeight: 18 }]}>
-                  We've provided 1 sample memory and 1 sample routine below. Personalize them before switching to Patient View.
-                </Text>
-              </View>
-              <TouchableOpacity
-                style={styles.dismissChecklistButton}
-                onPress={() => setIsChecklistDismissed(true)}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel="Close setup checklist"
-              >
-                <Text style={styles.dismissChecklistText}>✕ Close</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.setupChecklist}>
-              <View style={styles.setupCheckItem}>
-                <Text style={styles.setupCheckEmoji}>
-                  {memories.length > 1 ? '✅' : '🖼️'}
-                </Text>
-                <Text style={[Typography.caption, { color: Colors.textPrimary, flex: 1, lineHeight: 18 }]}>
-                  <Text style={{ fontWeight: '700' }}>1. Add Loved Ones' Photos:</Text> Add familiar family faces, grandchildren, and pets with stories ({memories.length} currently).
-                </Text>
-              </View>
-
-              <View style={styles.setupCheckItem}>
-                <Text style={styles.setupCheckEmoji}>
-                  {reminders.length > 1 ? '✅' : '⏰'}
-                </Text>
-                <Text style={[Typography.caption, { color: Colors.textPrimary, flex: 1, lineHeight: 18 }]}>
-                  <Text style={{ fontWeight: '700' }}>2. Set Daily Routine Alarms:</Text> Configure medications, meals, and hydration with spoken reminders ({reminders.length} currently).
-                </Text>
-              </View>
-
-              <View style={styles.setupCheckItem}>
-                <Text style={styles.setupCheckEmoji}>🕊️</Text>
-                <Text style={[Typography.caption, { color: Colors.textPrimary, flex: 1, lineHeight: 18 }]}>
-                  <Text style={{ fontWeight: '700' }}>3. Switch to Patient View:</Text> When you are finished, tap "← Patient View" above to hand the device to your loved one.
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.setupActionsRow}>
-              <TouchableOpacity
-                style={[styles.primaryActionButton, { backgroundColor: Colors.primary, flex: 1 }]}
-                onPress={onAddMemory}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.primaryActionButtonText}>+ Add Photo Memory</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.primaryActionButton, { backgroundColor: Colors.accentWarm, flex: 1 }]}
-                onPress={onAddReminder}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.primaryActionButtonText}>+ Add Daily Routine</Text>
-              </TouchableOpacity>
-            </View>
-
+        <View accessibilityRole="tablist" style={[styles.tabContainer, stackTabs && styles.stackedTabs]}>
+          {dashboardTabs.map(({ id, label }) => (
             <TouchableOpacity
-              style={styles.dismissLinkRow}
-              onPress={() => setIsChecklistDismissed(true)}
-              activeOpacity={0.7}
+              key={id}
+              style={[styles.tabButton, !stackTabs && styles.equalWidth, activeTab === id && styles.tabButtonActive]}
+              onPress={() => setActiveTab(id)}
+              activeOpacity={0.8}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === id }}
             >
-              <Text style={styles.dismissLinkText}>Dismiss setup checklist</Text>
+              <Text style={[styles.tabButtonText, activeTab === id && styles.tabButtonTextActive]}>
+                {label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {!isChecklistDismissed && activeTab === 'memories' && (
+          <View style={styles.setupCalloutCard}>
+            <Text accessibilityRole="header" style={styles.setupTitle}>Set up Memory Lane</Text>
+            <Text style={styles.setupDescription}>
+              Add familiar photos and daily reminders before switching to Patient View.
+            </Text>
+            <View style={[styles.setupActionsRow, stackActions && styles.stackedActions]}>
+              <TouchableOpacity
+                style={[styles.outlineButton, !stackActions && styles.equalWidth]}
+                onPress={onAddMemory}
+                accessibilityRole="button"
+              >
+                <Text style={styles.outlineButtonText}>Add photo</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.outlineButton, !stackActions && styles.equalWidth]}
+                onPress={onAddReminder}
+                accessibilityRole="button"
+              >
+                <Text style={styles.outlineButtonText}>Add routine</Text>
+              </TouchableOpacity>
+            </View>
+            <TouchableOpacity
+              style={styles.dismissSetupButton}
+              onPress={() => setIsChecklistDismissed(true)}
+              accessibilityRole="button"
+            >
+              <Text style={styles.dismissSetupText}>Hide setup</Text>
             </TouchableOpacity>
           </View>
         )}
-
-        {/* Segmented Tabs Navigation */}
-        <View style={styles.tabContainer}>
-          <TouchableOpacity
-            style={[styles.tabButton, activeTab === 'memories' && styles.tabButtonActive]}
-            onPress={() => setActiveTab('memories')}
-            activeOpacity={0.8}
-          >
-            <Text style={[styles.tabButtonText, activeTab === 'memories' && styles.tabButtonTextActive]}>
-              🖼️ Memories ({memories.length})
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.tabButton, activeTab === 'routines' && styles.tabButtonActive]}
-            onPress={() => setActiveTab('routines')}
-            activeOpacity={0.8}
-          >
-            <Text style={[styles.tabButtonText, activeTab === 'routines' && styles.tabButtonTextActive]}>
-              ⏰ Routines ({reminders.length})
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.tabButton, activeTab === 'settings' && styles.tabButtonActive]}
-            onPress={() => setActiveTab('settings')}
-            activeOpacity={0.8}
-          >
-            <Text style={[styles.tabButtonText, activeTab === 'settings' && styles.tabButtonTextActive]}>
-              ⚙️ Settings & Help
-            </Text>
-          </TouchableOpacity>
-        </View>
 
         {/* ========================================================== */}
         {/* TAB 1: MEMORIES MANAGER                                    */}
         {/* ========================================================== */}
         {activeTab === 'memories' && (
           <View>
-            <View style={styles.sectionHeaderRow}>
+            <View style={[styles.sectionHeaderRow, stackActions && styles.stackedActions]}>
               <View style={styles.sectionHeaderTitleWrap}>
                 <Text style={[Typography.h2, { color: Colors.primary }]}>
                   Family Memories
@@ -386,15 +324,17 @@ export const CaregiverDashboardScreen: React.FC<CaregiverDashboardScreenProps> =
                 </Text>
               </View>
 
-              <TouchableOpacity
-                style={styles.primaryActionButton}
-                onPress={onAddMemory}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel="Add new family photo memory"
-              >
-                <Text style={styles.primaryActionButtonText}>+ Add Memory</Text>
-              </TouchableOpacity>
+              {isChecklistDismissed && memories.length > 0 && (
+                <TouchableOpacity
+                  style={styles.primaryActionButton}
+                  onPress={onAddMemory}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Add new family photo memory"
+                >
+                  <Text style={styles.primaryActionButtonText}>+ Add Memory</Text>
+                </TouchableOpacity>
+              )}
             </View>
 
             {memories.length === 0 ? (
@@ -406,12 +346,15 @@ export const CaregiverDashboardScreen: React.FC<CaregiverDashboardScreenProps> =
                 <Text style={[Typography.body, { color: Colors.textSecondary, textAlign: 'center', marginVertical: Spacing.sm }]}>
                   Add photos of loved ones, pets, and happy moments to spark recognition.
                 </Text>
-                <TouchableOpacity
-                  style={[styles.primaryActionButton, { marginTop: Spacing.sm }]}
-                  onPress={onAddMemory}
-                >
-                  <Text style={styles.primaryActionButtonText}>+ Add First Memory</Text>
-                </TouchableOpacity>
+                {isChecklistDismissed && (
+                  <TouchableOpacity
+                    style={[styles.primaryActionButton, { marginTop: Spacing.sm }]}
+                    onPress={onAddMemory}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.primaryActionButtonText}>+ Add First Memory</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             ) : (
               memories.map((m) => {
@@ -431,20 +374,16 @@ export const CaregiverDashboardScreen: React.FC<CaregiverDashboardScreenProps> =
                         </View>
                       )}
 
-                      <View style={{ flex: 1, marginLeft: Spacing.md }}>
-                        <View style={styles.cardHeaderRow}>
-                          <View style={styles.cardTitleWrap}>
-                            {m.isFavorite === 1 && (
-                              <Text style={styles.favoriteIcon}>⭐</Text>
-                            )}
-                            <Text style={[Typography.h3, { color: Colors.textPrimary }]}>
-                              {m.title}
-                            </Text>
-                          </View>
-                          <View style={styles.relationshipPill}>
-                            <Text style={styles.relationshipPillText}>{m.relationship}</Text>
-                          </View>
+                      <View style={styles.memoryCardDetails}>
+                        <View style={styles.cardTitleWrap}>
+                          {m.isFavorite === 1 && (
+                            <Text accessibilityLabel="Favorite" style={styles.favoriteIcon}>⭐</Text>
+                          )}
+                          <Text style={styles.memoryCardTitle}>{m.title}</Text>
                         </View>
+                        {!!m.relationship && (
+                          <Text style={styles.relationshipText}>{m.relationship}</Text>
+                        )}
 
                         <Text
                           style={[Typography.body, { color: Colors.textSecondary, marginTop: Spacing.xs }]}
@@ -485,7 +424,7 @@ export const CaregiverDashboardScreen: React.FC<CaregiverDashboardScreenProps> =
         {/* ========================================================== */}
         {activeTab === 'routines' && (
           <View>
-            <View style={styles.sectionHeaderRow}>
+            <View style={[styles.sectionHeaderRow, stackActions && styles.stackedActions]}>
               <View style={styles.sectionHeaderTitleWrap}>
                 <Text style={[Typography.h2, { color: Colors.primary }]}>
                   Daily Routines & Alarms
@@ -539,7 +478,7 @@ export const CaregiverDashboardScreen: React.FC<CaregiverDashboardScreenProps> =
                     </View>
 
                     {/* Completion and Voice Note badges */}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.xs }}>
+                    <View style={styles.routineBadges}>
                       {r.audioUri ? (
                         <View style={styles.voiceNotePill}>
                           <Text style={styles.voiceNotePillText}>🎙️ Voice Note</Text>
@@ -708,12 +647,9 @@ export const CaregiverDashboardScreen: React.FC<CaregiverDashboardScreenProps> =
               </View>
 
               {/* Action Buttons: Sample Voice Narration */}
-              <View style={{ flexDirection: 'row', gap: Spacing.sm, flexWrap: 'wrap', marginTop: Spacing.md }}>
+              <View style={[styles.settingsActions, stackSettingsActions && styles.stackedActions, { marginTop: Spacing.md }]}>
                 <TouchableOpacity
-                  style={[
-                    styles.primaryActionButton,
-                    isPlayingVoiceSample === selectedVoiceGender && { backgroundColor: Colors.accentWarm },
-                  ]}
+                  style={styles.primaryActionButton}
                   onPress={() => handleTestVoiceGender(selectedVoiceGender)}
                   activeOpacity={0.8}
                 >
@@ -726,7 +662,7 @@ export const CaregiverDashboardScreen: React.FC<CaregiverDashboardScreenProps> =
                   style={[
                     styles.outlineButton,
                     isPlayingVoiceSample === (selectedVoiceGender === 'female' ? 'male' : 'female') && {
-                      borderColor: Colors.accentWarm,
+                      borderColor: Colors.primary,
                     },
                   ]}
                   onPress={() => handleTestVoiceGender(selectedVoiceGender === 'female' ? 'male' : 'female')}
@@ -765,24 +701,24 @@ export const CaregiverDashboardScreen: React.FC<CaregiverDashboardScreenProps> =
                 When scheduled times arrive, Memory Lane rings a gentle chime and announces the routine out loud. Use these tools to test your device's speaker volume and verify that alarms trigger properly before placing the tablet with your loved one.
               </Text>
 
-              <View style={{ flexDirection: 'row', gap: Spacing.sm, flexWrap: 'wrap' }}>
+              <View style={[styles.settingsActions, stackSettingsActions && styles.stackedActions]}>
                 {onTriggerTestAlarm && (
                   <TouchableOpacity
-                    style={[styles.primaryActionButton, { backgroundColor: Colors.accentWarm }]}
+                    style={styles.outlineButton}
                     onPress={onTriggerTestAlarm}
                     activeOpacity={0.8}
                   >
-                    <Text style={styles.primaryActionButtonText}>🔔 Test 5-Sec Alarm</Text>
+                    <Text style={styles.outlineButtonText}>Test 5-second alarm</Text>
                   </TouchableOpacity>
                 )}
 
                 {onTriggerTestModal && (
                   <TouchableOpacity
-                    style={[styles.primaryActionButton, { backgroundColor: Colors.primaryMuted }]}
+                    style={styles.outlineButton}
                     onPress={onTriggerTestModal}
                     activeOpacity={0.8}
                   >
-                    <Text style={styles.primaryActionButtonText}>📢 Preview Alert Popup</Text>
+                    <Text style={styles.outlineButtonText}>Preview reminder alert</Text>
                   </TouchableOpacity>
                 )}
 
@@ -799,12 +735,12 @@ export const CaregiverDashboardScreen: React.FC<CaregiverDashboardScreenProps> =
 
                 {onResetRemindersToDefault && (
                   <TouchableOpacity
-                    style={[styles.outlineButton, { borderColor: Colors.accentWarm }]}
+                    style={styles.outlineButton}
                     onPress={handleConfirmResetSchedule}
                     disabled={resettingRoutines}
                     activeOpacity={0.8}
                   >
-                    <Text style={[styles.outlineButtonText, { color: Colors.accentWarm }]}>
+                    <Text style={styles.outlineButtonText}>
                       {resettingRoutines ? '⏳ Restoring...' : '♻️ Populate Recommended Schedule'}
                     </Text>
                   </TouchableOpacity>
@@ -813,8 +749,8 @@ export const CaregiverDashboardScreen: React.FC<CaregiverDashboardScreenProps> =
 
               <View style={styles.alarmInfoBox}>
                 <Text style={[Typography.caption, { color: Colors.textSecondary, lineHeight: 18 }]}>
-                  • <Text style={{ fontWeight: '700' }}>Test 5-Sec Alarm:</Text> Rings a sample alarm in 5 seconds so you can check device volume.{'\n'}
-                  • <Text style={{ fontWeight: '700' }}>Preview Alert Popup:</Text> Displays the high-contrast voice reminder modal your loved one sees.{'\n'}
+                  • <Text style={{ fontWeight: '700' }}>Test 5-second alarm:</Text> Rings a sample alarm in 5 seconds so you can check device volume.{'\n'}
+                  • <Text style={{ fontWeight: '700' }}>Preview reminder alert:</Text> Displays the voice reminder your loved one sees.{'\n'}
                   • <Text style={{ fontWeight: '700' }}>Re-sync Alarms:</Text> Re-registers all routines with Android's system clock (useful after traveling or changing time zones).
                 </Text>
               </View>
@@ -849,12 +785,17 @@ export const CaregiverDashboardScreen: React.FC<CaregiverDashboardScreenProps> =
               {/* Show Setup Checklist If Dismissed */}
               {isChecklistDismissed && (
                 <TouchableOpacity
-                  style={[styles.outlineButton, { marginBottom: Spacing.md, borderColor: Colors.accentWarm }]}
-                  onPress={() => setIsChecklistDismissed(false)}
+                  style={[styles.outlineButton, { marginBottom: Spacing.md }]}
+                  onPress={() => {
+                    setIsChecklistDismissed(false);
+                    setActiveTab('memories');
+                    scrollRef.current?.scrollTo({ y: 0, animated: false });
+                  }}
                   activeOpacity={0.8}
+                  accessibilityRole="button"
                 >
-                  <Text style={[styles.outlineButtonText, { color: Colors.accentWarm }]}>
-                    ✨ Show Setup Checklist Again
+                  <Text style={styles.outlineButtonText}>
+                    Show setup
                   </Text>
                 </TouchableOpacity>
               )}
@@ -868,7 +809,7 @@ export const CaregiverDashboardScreen: React.FC<CaregiverDashboardScreenProps> =
                 <Text style={[Typography.caption, { color: Colors.textSecondary, marginBottom: Spacing.sm, lineHeight: 18 }]}>
                   Have a suggestion, request for dementia care features, or need assistance? We would love to hear from you.
                 </Text>
-                <View style={{ flexDirection: 'row', gap: Spacing.sm, flexWrap: 'wrap' }}>
+                <View style={[styles.settingsActions, stackSettingsActions && styles.stackedActions]}>
                   <TouchableOpacity
                     style={[styles.primaryActionButton, { backgroundColor: Colors.primary, paddingHorizontal: Spacing.lg }]}
                     onPress={handleSendFeedback}
@@ -981,12 +922,12 @@ export const CaregiverDashboardScreen: React.FC<CaregiverDashboardScreenProps> =
           </View>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
+  screen: {
     flex: 1,
     backgroundColor: Colors.background,
   },
@@ -994,20 +935,11 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     paddingBottom: Spacing.xxl * 2,
   },
-  topNavRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Spacing.md,
-    paddingTop: Spacing.xs,
-  },
   backButton: {
-    backgroundColor: Colors.primaryLight,
-    paddingHorizontal: Spacing.md,
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    paddingRight: Spacing.sm,
     paddingVertical: Spacing.sm,
-    borderRadius: Radius.full,
-    borderWidth: 1.5,
-    borderColor: Colors.primary,
     minHeight: TouchTargets.minHeight,
     justifyContent: 'center',
     alignItems: 'center',
@@ -1017,49 +949,45 @@ const styles = StyleSheet.create({
     color: Colors.primary,
     fontSize: 16,
   },
-  caregiverBadge: {
-    backgroundColor: Colors.accentWarmLight,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs,
-    borderRadius: Radius.full,
-    borderWidth: 1,
-    borderColor: Colors.accentWarm,
-  },
-  caregiverBadgeText: {
-    ...Typography.caption,
-    fontWeight: '700',
-    color: Colors.accentWarm,
-  },
   titleSection: {
     marginBottom: Spacing.md,
   },
   tabContainer: {
     flexDirection: 'row',
+    gap: Spacing.xs,
     backgroundColor: Colors.surfaceElevated,
     borderRadius: Radius.md,
-    padding: 4,
+    padding: Spacing.xs,
     marginBottom: Spacing.lg,
     borderWidth: 1,
     borderColor: Colors.border,
   },
-  tabButton: {
+  stackedTabs: {
+    flexDirection: 'column',
+  },
+  equalWidth: {
     flex: 1,
+    minWidth: 0,
+  },
+  tabButton: {
+    paddingHorizontal: Spacing.xs,
     paddingVertical: Spacing.sm,
+    minHeight: TouchTargets.minHeight,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: Radius.sm,
   },
   tabButtonActive: {
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.primaryLight,
   },
   tabButtonText: {
     ...Typography.caption,
-    fontWeight: '600',
+    fontWeight: '700',
     color: Colors.textSecondary,
+    textAlign: 'center',
   },
   tabButtonTextActive: {
-    color: Colors.textInverse,
-    fontWeight: '700',
+    color: Colors.primary,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -1069,23 +997,34 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   sectionHeaderTitleWrap: {
-    flex: 1,
-    marginRight: Spacing.xs,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  stackedActions: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+  },
+  settingsActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
   },
   primaryActionButton: {
     backgroundColor: Colors.primary,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
-    borderRadius: Radius.full,
-    minHeight: 46,
+    borderRadius: Radius.sm,
+    minHeight: TouchTargets.minHeight,
     justifyContent: 'center',
     alignItems: 'center',
     flexShrink: 0,
+    maxWidth: '100%',
   },
   primaryActionButtonText: {
     ...Typography.button,
     color: Colors.textInverse,
     fontSize: 15,
+    textAlign: 'center',
   },
   cardItem: {
     backgroundColor: Colors.surface,
@@ -1101,7 +1040,12 @@ const styles = StyleSheet.create({
   },
   memoryCardTopRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
+    gap: Spacing.md,
+  },
+  memoryCardDetails: {
+    flex: 1,
+    minWidth: 0,
   },
   memoryThumbnail: {
     width: 64,
@@ -1121,35 +1065,42 @@ const styles = StyleSheet.create({
   },
   cardHeaderRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
     justifyContent: 'space-between',
     alignItems: 'center',
   },
   cardTitleWrap: {
     flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
+    alignItems: 'baseline',
     gap: Spacing.xs,
+  },
+  memoryCardTitle: {
+    ...Typography.h3,
+    flexShrink: 1,
+    color: Colors.textPrimary,
   },
   favoriteIcon: {
     fontSize: 18,
   },
-  relationshipPill: {
-    backgroundColor: Colors.primaryLight,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 2,
-    borderRadius: Radius.sm,
-  },
-  relationshipPillText: {
+  relationshipText: {
     ...Typography.caption,
-    color: Colors.primary,
-    fontWeight: '700',
-    fontSize: 13,
+    color: Colors.textSecondary,
   },
   routineTitleWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 180,
+    minWidth: 0,
+  },
+  routineBadges: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    maxWidth: '100%',
   },
   categoryEmoji: {
     fontSize: 26,
@@ -1165,8 +1116,8 @@ const styles = StyleSheet.create({
     borderColor: Colors.success,
   },
   statusPillPending: {
-    backgroundColor: Colors.accentWarmLight,
-    borderColor: Colors.accentWarm,
+    backgroundColor: Colors.surfaceTonal,
+    borderColor: Colors.border,
   },
   statusPillText: {
     ...Typography.caption,
@@ -1177,7 +1128,7 @@ const styles = StyleSheet.create({
     color: Colors.success,
   },
   statusPillTextPending: {
-    color: Colors.accentWarm,
+    color: Colors.textSecondary,
   },
   voiceNotePill: {
     backgroundColor: Colors.primaryLight,
@@ -1221,7 +1172,8 @@ const styles = StyleSheet.create({
     borderRadius: Radius.sm,
     borderWidth: 1,
     borderColor: Colors.border,
-    minHeight: 40,
+    minHeight: 48,
+    maxWidth: '100%',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1230,13 +1182,14 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primaryLight,
   },
   playingOutlineButton: {
-    backgroundColor: Colors.accentWarm,
-    borderColor: Colors.accentWarm,
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
   },
   outlineButtonText: {
     ...Typography.caption,
     color: Colors.primary,
     fontWeight: '700',
+    textAlign: 'center',
   },
   voiceOutlineButtonText: {
     color: Colors.primary,
@@ -1261,6 +1214,7 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     color: Colors.primary,
     fontWeight: '700',
+    textAlign: 'center',
   },
   settingsSectionCard: {
     backgroundColor: Colors.surface,
@@ -1336,68 +1290,35 @@ const styles = StyleSheet.create({
   },
   setupCalloutCard: {
     backgroundColor: Colors.surface,
-    borderRadius: Radius.lg,
+    borderRadius: Radius.md,
     padding: Spacing.md,
     marginBottom: Spacing.lg,
-    borderWidth: 1.5,
-    borderColor: Colors.accentWarm,
-    shadowColor: Colors.accentWarm,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  setupCalloutHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: Spacing.sm,
-  },
-  setupCalloutIcon: {
-    fontSize: 26,
-    marginRight: Spacing.sm,
-  },
-  setupChecklist: {
-    gap: Spacing.xs,
-    marginVertical: Spacing.xs,
-  },
-  setupCheckItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: Colors.border,
     gap: Spacing.sm,
   },
-  setupCheckEmoji: {
-    fontSize: 18,
+  setupTitle: {
+    ...Typography.h3,
+    color: Colors.textPrimary,
+  },
+  setupDescription: {
+    ...Typography.caption,
+    color: Colors.textSecondary,
   },
   setupActionsRow: {
     flexDirection: 'row',
     gap: Spacing.sm,
-    marginTop: Spacing.md,
+    marginTop: Spacing.xs,
   },
-  dismissChecklistButton: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.surfaceElevated,
-    borderWidth: 1,
-    borderColor: Colors.border,
+  dismissSetupButton: {
+    minHeight: 44,
+    justifyContent: 'center',
     alignSelf: 'flex-start',
   },
-  dismissChecklistText: {
+  dismissSetupText: {
     ...Typography.caption,
     color: Colors.textSecondary,
-    fontWeight: '600',
-    fontSize: 13,
-  },
-  dismissLinkRow: {
-    alignItems: 'center',
-    marginTop: Spacing.sm,
-    paddingTop: Spacing.xs,
-  },
-  dismissLinkText: {
-    ...Typography.caption,
-    color: Colors.textMuted,
     textDecorationLine: 'underline',
-    fontSize: 13,
   },
   alarmInfoBox: {
     backgroundColor: Colors.surfaceMuted,

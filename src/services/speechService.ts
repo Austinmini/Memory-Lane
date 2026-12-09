@@ -202,9 +202,10 @@ export function getGenderSpeechDefaults(gender: VoiceGender): { pitch: number; r
  */
 export async function speakCalmly(
   text: string,
-  options?: Partial<SpeechOptions>
+  options?: Partial<SpeechOptions>,
+  signal?: AbortSignal,
 ): Promise<void> {
-  if (!text || text.trim().length === 0) {
+  if (!text || text.trim().length === 0 || signal?.aborted) {
     return;
   }
 
@@ -238,6 +239,7 @@ export async function speakCalmly(
     ...options,
   };
 
+  if (signal?.aborted) return;
   Speech.speak(text, {
     language: mergedOptions.language,
     pitch: mergedOptions.pitch,
@@ -305,10 +307,11 @@ export async function speakMemory(
   title: string,
   relationship?: string | null,
   story?: string | null,
-  callbacks?: { onStart?: () => void; onDone?: () => void; onStopped?: () => void; onError?: (err: any) => void }
+  callbacks?: { onStart?: () => void; onDone?: () => void; onStopped?: () => void; onError?: (err: any) => void },
+  signal?: AbortSignal,
 ): Promise<void> {
   const narrative = formatMemoryNarration(title, relationship, story);
-  await speakCalmly(narrative, callbacks);
+  await speakCalmly(narrative, callbacks, signal);
 }
 
 /**

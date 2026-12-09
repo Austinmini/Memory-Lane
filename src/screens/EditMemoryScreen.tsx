@@ -8,13 +8,14 @@ import {
   StyleSheet,
   ScrollView,
   Alert,
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Switch,
+  useWindowDimensions,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Colors, Typography, Spacing, Radius, TouchTargets, resolveMemoryImageSource } from '../constants';
+import { EditorHeader } from '../components/EditorHeader';
 import { MemoryRecord } from '../db/types';
 import { MemoryRepository } from '../db/memoryRepository';
 import { saveImageToSandbox, deleteSandboxImage } from '../services/imageService';
@@ -59,6 +60,8 @@ export const EditMemoryScreen: React.FC<EditMemoryScreenProps> = ({
   onDelete,
 }) => {
   const isEditing = !!memory;
+  const { width, fontScale } = useWindowDimensions();
+  const stackPhotoActions = (width - 2 * (Spacing.md + Spacing.lg)) / fontScale < 265;
 
   const [title, setTitle] = useState(memory?.title || '');
   const [relationship, setRelationship] = useState(memory?.relationship || '');
@@ -258,38 +261,12 @@ export const EditMemoryScreen: React.FC<EditMemoryScreenProps> = ({
         contentContainerStyle={styles.container}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Navigation Header */}
-        <View style={styles.headerRow}>
-          <TouchableOpacity
-            style={styles.cancelButton}
-            onPress={onCancel}
-            activeOpacity={0.7}
-            disabled={isSaving}
-          >
-            <Text style={[Typography.bodyMediumBold, { color: Colors.textSecondary }]}>
-              ✕ Cancel
-            </Text>
-          </TouchableOpacity>
-
-          <Text style={[Typography.h2, { color: Colors.primary }]}>
-            {isEditing ? 'Edit Memory' : 'Add Memory'}
-          </Text>
-
-          <TouchableOpacity
-            style={[styles.saveButton, isSaving && { opacity: 0.6 }]}
-            onPress={handleSave}
-            activeOpacity={0.8}
-            disabled={isSaving}
-          >
-            {isSaving ? (
-              <ActivityIndicator size="small" color={Colors.textInverse} />
-            ) : (
-              <Text style={[Typography.button, { color: Colors.textInverse }]}>
-                Save
-              </Text>
-            )}
-          </TouchableOpacity>
-        </View>
+        <EditorHeader
+          title={isEditing ? 'Edit Memory' : 'Add Memory'}
+          isSaving={isSaving}
+          onCancel={onCancel}
+          onSave={handleSave}
+        />
 
         {/* Photo Selection Card */}
         <View style={styles.card}>
@@ -304,53 +281,49 @@ export const EditMemoryScreen: React.FC<EditMemoryScreenProps> = ({
                 style={styles.previewImage}
                 resizeMode="cover"
               />
-              <View style={styles.imageActionRow}>
+              <View style={[styles.imageActionRow, stackPhotoActions && styles.stackedPhotoActions]}>
                 <TouchableOpacity
-                  style={[styles.photoButton, { backgroundColor: Colors.surfaceElevated }]}
+                  style={[styles.photoButton, !stackPhotoActions && styles.equalWidth]}
                   onPress={handlePickImage}
                   activeOpacity={0.7}
+                  accessibilityRole="button"
                 >
-                  <Text style={[Typography.caption, { color: Colors.primary, fontWeight: '700' }]}>
-                    🔄 Change
-                  </Text>
+                  <Text style={styles.photoButtonText}>Change photo</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={[styles.photoButton, { backgroundColor: Colors.dangerLight }]}
+                  style={[styles.photoButton, !stackPhotoActions && styles.equalWidth]}
                   onPress={handleRemovePhoto}
                   activeOpacity={0.7}
+                  accessibilityRole="button"
                 >
-                  <Text style={[Typography.caption, { color: Colors.danger, fontWeight: '700' }]}>
-                    🗑 Remove
-                  </Text>
+                  <Text style={[styles.photoButtonText, { color: Colors.danger }]}>Remove photo</Text>
                 </TouchableOpacity>
               </View>
             </View>
           ) : (
-            <View style={styles.placeholderContainer}>
-              <Text style={styles.placeholderIcon}>📷</Text>
-              <Text style={[Typography.body, { color: Colors.textSecondary, textAlign: 'center', marginTop: Spacing.xs }]}>
-                Add a photo to help spark recognition and warm memories
-              </Text>
-              <View style={styles.imageActionRow}>
+            <View>
+              <View style={styles.placeholderContainer}>
+                <Text style={styles.placeholderIcon} accessible={false}>📷</Text>
+                <Text style={styles.placeholderText}>No photo selected</Text>
+              </View>
+              <View style={[styles.imageActionRow, stackPhotoActions && styles.stackedPhotoActions]}>
                 <TouchableOpacity
-                  style={[styles.photoButton, { backgroundColor: Colors.primary }]}
+                  style={[styles.photoButton, !stackPhotoActions && styles.equalWidth]}
                   onPress={handlePickImage}
                   activeOpacity={0.8}
+                  accessibilityRole="button"
                 >
-                  <Text style={[Typography.caption, { color: Colors.textInverse, fontWeight: '700' }]}>
-                    🖼️ Pick from Photos
-                  </Text>
+                  <Text style={styles.photoButtonText}>Choose photo</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={[styles.photoButton, { backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border }]}
+                  style={[styles.photoButton, !stackPhotoActions && styles.equalWidth]}
                   onPress={handleTakePhoto}
                   activeOpacity={0.7}
+                  accessibilityRole="button"
                 >
-                  <Text style={[Typography.caption, { color: Colors.primary, fontWeight: '700' }]}>
-                    📷 Take Photo
-                  </Text>
+                  <Text style={styles.photoButtonText}>Take photo</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -369,7 +342,7 @@ export const EditMemoryScreen: React.FC<EditMemoryScreenProps> = ({
             style={styles.textInput}
             value={title}
             onChangeText={setTitle}
-            placeholder="e.g. Sarah & Leo, Rusty, Lake Tahoe"
+            placeholder="e.g. Sarah & Leo"
             placeholderTextColor={Colors.textMuted}
             returnKeyType="next"
             maxLength={60}
@@ -389,7 +362,7 @@ export const EditMemoryScreen: React.FC<EditMemoryScreenProps> = ({
             style={styles.textInput}
             value={relationship}
             onChangeText={setRelationship}
-            placeholder="e.g. Daughter, Grandson, Loyal Pet, Old Home"
+            placeholder="e.g. Daughter"
             placeholderTextColor={Colors.textMuted}
             returnKeyType="next"
             maxLength={40}
@@ -507,31 +480,6 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     paddingBottom: Spacing.xxl,
   },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: Spacing.sm,
-    marginBottom: Spacing.md,
-  },
-  cancelButton: {
-    minHeight: TouchTargets.minHeight,
-    paddingHorizontal: Spacing.sm,
-    justifyContent: 'center',
-  },
-  saveButton: {
-    backgroundColor: Colors.primary,
-    paddingHorizontal: Spacing.lg,
-    minHeight: 48,
-    borderRadius: Radius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
-  },
   card: {
     backgroundColor: Colors.surface,
     borderRadius: Radius.lg,
@@ -556,33 +504,54 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceMuted,
   },
   placeholderContainer: {
-    paddingVertical: Spacing.xl,
+    paddingVertical: Spacing.lg,
     paddingHorizontal: Spacing.md,
-    backgroundColor: Colors.surfaceElevated,
+    backgroundColor: Colors.surfaceTonal,
     borderRadius: Radius.md,
-    borderWidth: 2,
-    borderColor: Colors.borderLight,
+    borderWidth: 1,
+    borderColor: Colors.borderStrong,
     borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',
   },
   placeholderIcon: {
-    fontSize: 48,
+    fontSize: 32,
+  },
+  placeholderText: {
+    ...Typography.caption,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    marginTop: Spacing.xs,
   },
   imageActionRow: {
     flexDirection: 'row',
-    gap: Spacing.md,
+    gap: Spacing.sm,
     marginTop: Spacing.md,
     width: '100%',
     justifyContent: 'center',
   },
-  photoButton: {
+  stackedPhotoActions: {
+    flexDirection: 'column',
+  },
+  equalWidth: {
     flex: 1,
-    minHeight: 46,
-    borderRadius: Radius.full,
+    minWidth: 0,
+  },
+  photoButton: {
+    minHeight: TouchTargets.minHeight,
+    borderRadius: Radius.sm,
+    borderWidth: 1,
+    borderColor: Colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+  },
+  photoButtonText: {
+    ...Typography.caption,
+    color: Colors.primary,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   textInput: {
     backgroundColor: Colors.surfaceElevated,

@@ -1,17 +1,18 @@
 import { localDay } from './src/db/reminderRepository';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
+import type { Notification } from 'expo-notifications';
 import {
-  ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
   ActivityIndicator,
   Modal,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { Colors, Typography, Spacing, Radius } from './src/constants';
+import { Colors, Typography, Spacing } from './src/constants';
+import { localTimeOfDay } from './src/constants/reminderPresentation';
+import type { PatientTab } from './src/screens/PatientHomeScreen';
 import {
   MemoryRepository,
   ReminderRepository,
@@ -22,9 +23,6 @@ import {
 } from './src/db';
 import {
   ensureMemoriesDirectoryExists,
-  speakCalmly,
-  speakMemory,
-  stopSpeaking,
   setupNotificationHandler,
   setupNotificationChannel,
   requestNotificationPermissions,
@@ -43,6 +41,21 @@ import {
 } from './src/screens';
 import * as ScreenOrientation from 'expo-screen-orientation';
 
+interface OpenReminder {
+  reminder: ReminderRecord;
+  day: string;
+  autoPlay: boolean;
+  preview?: boolean;
+}
+
+function previewReminder(id: string, title: string, message: string, time: string, category: ReminderRecord['category']): ReminderRecord {
+  return {
+    id, title, category, spokenMessage: message, timeOfDay: time, repeatDaily: 0,
+    isEnabled: 1, isCompletedToday: 0, lastCompletedDate: null, notificationId: null,
+    createdAt: Date.now(), updatedAt: Date.now(),
+  };
+}
+
 // Configure notification presentation handler
 setupNotificationHandler();
 
@@ -55,11 +68,41 @@ export default function App() {
   const [sandboxDir, setSandboxDir] = useState<string>('');
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [selectedMemoryForEdit, setSelectedMemoryForEdit] = useState<MemoryRecord | null>(null);
-  const [activePromptReminder, setActivePromptReminder] = useState<ReminderRecord | null>(null);
-  const [isPromptModalVisible, setIsPromptModalVisible] = useState(false);
+  const [patientTab, setPatientTab] = useState<PatientTab>('today');
+  const [openReminder, setOpenReminder] = useState<OpenReminder | null>(null);
+  const [todayReminders, setTodayReminders] = useState<ReminderRecord[]>([]);
+  const automaticAlerts = useRef({ day: localDay(), keys: new Set<string>() });
   const [isReminderEditorOpen, setIsReminderEditorOpen] = useState(false);
   const [selectedReminderForEdit, setSelectedReminderForEdit] = useState<ReminderRecord | null>(null);
   const [isOnboardingGuideOpen, setIsOnboardingGuideOpen] = useState(false);
+
+  const refreshReminders = async () => {
+    setTodayReminders(await ReminderRepository.forToday());
+    setReminders(await ReminderRepository.getAll());
+  };
+
+  const refreshPatient = async () => {
+    await refreshReminders();
+    setMemories(await MemoryRepository.getAll());
+  };
+
+  const showReminder = useCallback((reminder: ReminderRecord, autoPlay: boolean, preview = false) => {
+    const day = localDay();
+    setOpenReminder(current => current?.day === day && current.reminder.id === reminder.id
+      ? current
+      : { reminder, day, autoPlay, preview });
+  }, []);
+
+  const closeReminder = useCallback(() => setOpenReminder(null), []);
+
+  const showScheduledReminder = useCallback((reminder: ReminderRecord) => {
+    const day = localDay();
+    if (automaticAlerts.current.day !== day) automaticAlerts.current = { day, keys: new Set() };
+    const key = `${reminder.id}:${reminder.timeOfDay}`;
+    if (automaticAlerts.current.keys.has(key) || reminder.isCompletedToday || !reminder.isEnabled) return;
+    automaticAlerts.current.keys.add(key);
+    showReminder(reminder, true);
+  }, [showReminder]);
 
   const runDiagnostics = async () => {
     setLoading(true);
@@ -86,6 +129,7 @@ export default function App() {
       logs.push(`✅ Loaded ${loadedMemories.length} memories from DB.`);
 
       logs.push('⏳ Fetching reminders from SQLite...');
+      setTodayReminders(await ReminderRepository.forToday());
       const loadedReminders = await ReminderRepository.getAll();
       setReminders(loadedReminders);
       logs.push(`✅ Loaded ${loadedReminders.length} routine reminders.`);
@@ -138,68 +182,59 @@ export default function App() {
   useEffect(() => {
     runDiagnostics();
 
-    // Auto-display Voice Prompt Alert Modal when notification triggers or is tapped
-    const showVoiceModalFromNotification = (data: any, fallbackBody?: string, fallbackTitle?: string) => {
-      const reminderId = data?.reminderId;
-      const title = data?.title || fallbackTitle || 'Routine Reminder';
-      const spokenMessage = (data?.spokenMessage as string) || fallbackBody || 'Time for your daily routine.';
-      const category = data?.category || 'hydration';
-      const timeOfDay = data?.timeOfDay || '12:00';
-      const audioUri = (data?.audioUri as string) || null;
-
-      const record: ReminderRecord = {
-        id: reminderId || `rem_temp_${Date.now()}`,
-        title,
-        category,
-        timeOfDay,
-        spokenMessage,
-        repeatDaily: 1,
-        isEnabled: 1,
-        isCompletedToday: 0,
-        lastCompletedDate: null,
-        notificationId: null,
-        audioUri,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-
-      setActivePromptReminder(record);
-      setIsPromptModalVisible(true);
+    const showNotification = async (notification: Notification, openedByUser = false) => {
+      const { identifier, content } = notification.request;
+      const id = content.data?.reminderId;
+      if (typeof id === 'string') {
+        const reminder = (await ReminderRepository.forToday()).find(item => item.id === id && item.isEnabled);
+        if (!reminder) return;
+        if (openedByUser) {
+          showReminder(reminder, true);
+        } else if (!content.data?.timeOfDay || content.data.timeOfDay === reminder.timeOfDay) {
+          showScheduledReminder(reminder);
+        }
+      } else {
+        showReminder(previewReminder(
+          identifier,
+          content.title || 'Daily reminder',
+          content.body || 'It is time for your routine.',
+          localTimeOfDay(new Date()),
+          'custom',
+        ), true, true);
+      }
     };
 
-    const subReceived = addNotificationReceivedListener((notification) => {
-      const data = notification.request.content.data;
-      showVoiceModalFromNotification(
-        data,
-        notification.request.content.body || '',
-        notification.request.content.title || ''
-      );
-    });
-
-    const subResponse = addNotificationResponseReceivedListener((response) => {
-      const data = response.notification.request.content.data;
-      showVoiceModalFromNotification(
-        data,
-        response.notification.request.content.body || '',
-        response.notification.request.content.title || ''
-      );
-    });
+    const handleNotification = (notification: Notification, openedByUser?: boolean) => {
+      void showNotification(notification, openedByUser).catch(error => {
+        console.warn('Could not open reminder', error);
+      });
+    };
+    const subReceived = addNotificationReceivedListener(notification => handleNotification(notification));
+    const subResponse = addNotificationResponseReceivedListener(response => handleNotification(response.notification, true));
 
     return () => {
       subReceived.remove();
       subResponse.remove();
     };
-  }, []);
+  }, [showReminder, showScheduledReminder]);
 
   const handleToggleReminder = async (item: ReminderRecord) => {
-    const todayStr = localDay();
-    if (item.isCompletedToday) {
-      await ReminderRepository.update(item.id, { isCompletedToday: 0 });
-    } else {
-      await ReminderRepository.markCompleted(item.id, todayStr);
+    await ReminderRepository.setCompleted(item.id, !item.isCompletedToday);
+    await refreshReminders();
+  };
+
+  const changeOpenReminderCompletion = async (completed: boolean) => {
+    if (!openReminder || openReminder.day !== localDay()) throw new Error('Reminder day changed');
+
+    if (openReminder.preview) {
+      setOpenReminder(current => current === openReminder
+        ? { ...current, reminder: { ...current.reminder, isCompletedToday: completed ? 1 : 0 } }
+        : current);
+      return;
     }
-    const updated = await ReminderRepository.getAll();
-    setReminders(updated);
+
+    await ReminderRepository.setCompleted(openReminder.reminder.id, completed, openReminder.day);
+    await refreshReminders();
   };
 
   const handleOpenAddMemory = () => {
@@ -219,17 +254,6 @@ export default function App() {
     setMemories(updated);
   };
 
-  const handleAcknowledgeVoiceModal = async (reminder: ReminderRecord | null) => {
-    if (reminder && reminder.id) {
-      const todayStr = localDay();
-      await ReminderRepository.markCompleted(reminder.id, todayStr);
-      const updated = await ReminderRepository.getAll();
-      setReminders(updated);
-    }
-    setIsPromptModalVisible(false);
-    setActivePromptReminder(null);
-  };
-
   const handleTriggerTestNotification = async () => {
     await scheduleTestNotification(
       5,
@@ -239,21 +263,13 @@ export default function App() {
   };
 
   const handleOpenTestVoiceModal = () => {
-    setActivePromptReminder({
-      id: 'rem_modal_test',
-      title: 'Morning Medication',
-      category: 'medication',
-      timeOfDay: '08:30',
-      spokenMessage: 'Good morning! It is time to take your morning medication with a fresh glass of water.',
-      repeatDaily: 1,
-      isEnabled: 1,
-      isCompletedToday: 0,
-      lastCompletedDate: null,
-      notificationId: null,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    });
-    setIsPromptModalVisible(true);
+    showReminder(previewReminder(
+      'rem_modal_test',
+      'Morning Medication',
+      'Take your morning medication with a glass of water.',
+      '08:30',
+      'medication',
+    ), true, true);
   };
 
   const handleOpenAddReminder = () => {
@@ -269,8 +285,7 @@ export default function App() {
   const handleSaveOrDeleteReminder = async () => {
     setIsReminderEditorOpen(false);
     setSelectedReminderForEdit(null);
-    const updated = await ReminderRepository.getAll();
-    setReminders(updated);
+    await refreshReminders();
   };
 
   const handleCloseOnboardingGuide = async () => {
@@ -280,35 +295,29 @@ export default function App() {
 
   const handleResetRemindersToDefault = async () => {
     await ReminderRepository.resetToDefaults();
-    const updated = await ReminderRepository.getAll();
-    setReminders(updated);
+    await refreshReminders();
     await syncAllReminderNotifications();
   };
 
   const handleReturnToPatientView = async () => {
     await setSetting('has_completed_initial_setup', 'true');
+    setPatientTab('today');
     setAppMode('patient');
   };
 
-  const [todayReminders, setTodayReminders] = useState<ReminderRecord[]>([]);
   useEffect(() => {
     if (loading) return;
-    let active = true;
-    let day = new Date().toDateString();
-    async function refresh() {
-      const rows = await ReminderRepository.forToday();
-      if (active) setTodayReminders(rows);
-    }
-    void refresh();
+    let day = localDay();
     const timer = setInterval(() => {
-      if (day !== new Date().toDateString()) {
-        day = new Date().toDateString();
-        void refresh();
-        void syncAllReminderNotifications();
-      }
+      const currentDay = localDay();
+      if (day === currentDay) return;
+      day = currentDay;
+      setOpenReminder(current => current?.day === currentDay ? current : null);
+      void refreshReminders().catch(error => console.warn('Could not refresh today’s reminders', error));
+      void syncAllReminderNotifications();
     }, 10000);
-    return () => { active = false; clearInterval(timer); };
-  }, [loading, reminders]);
+    return () => clearInterval(timer);
+  }, [loading]);
 
   if (loading) {
     return (
@@ -326,111 +335,113 @@ export default function App() {
     );
   }
 
-  if (appMode === 'frame') {
-    return (
-      <SafeAreaProvider>
-        <View style={styles.frameContainer}>
-          <StatusBar hidden={true} />
-          <PictureFrameScreen
-            memories={memories}
-            reminders={todayReminders}
-            onExit={() => setAppMode('patient')}
-            onToggleReminder={handleToggleReminder}
-          />
-        </View>
-      </SafeAreaProvider>
-    );
-  }
+  const promptReminder = openReminder && (
+    openReminder.preview ? openReminder.reminder
+      : todayReminders.find(reminder => reminder.id === openReminder.reminder.id) || openReminder.reminder
+  );
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={styles.safeArea}>
-        <StatusBar style="dark" />
-
-      {appMode === 'patient' ? (
-        <PatientHomeScreen
-          memories={memories}
-          reminders={todayReminders}
-          onToggleReminder={handleToggleReminder}
-          onOpenCaregiverMode={() => setAppMode('caregiver')}
-          onOpenPictureFrame={() => setAppMode('frame')}
-          onRefresh={runDiagnostics}
-          activePromptReminder={activePromptReminder}
-          isPromptModalVisible={isPromptModalVisible}
-          onAcknowledgeVoiceModal={handleAcknowledgeVoiceModal}
-          onDismissVoiceModal={() => setIsPromptModalVisible(false)}
-          onSelectMemoryForView={handleOpenEditMemory}
-        />
+      {appMode === 'frame' ? (
+        <View style={styles.frameContainer}>
+          <StatusBar hidden />
+          <PictureFrameScreen
+            memories={memories}
+            reminders={todayReminders}
+            isReminderOpen={!!openReminder}
+            onExit={() => setAppMode('patient')}
+            onOpenReminder={reminder => showReminder(reminder, false)}
+            onScheduledReminder={showScheduledReminder}
+          />
+        </View>
       ) : (
-        <CaregiverDashboardScreen
-          memories={memories}
-          reminders={reminders}
-          onReturnToPatientView={handleReturnToPatientView}
-          onOpenPictureFrame={() => setAppMode('frame')}
-          onAddMemory={handleOpenAddMemory}
-          onEditMemory={handleOpenEditMemory}
-          onAddReminder={handleOpenAddReminder}
-          onEditReminder={handleOpenEditReminder}
-          onToggleReminder={handleToggleReminder}
-          onRefreshData={runDiagnostics}
-          statusLog={statusLog}
-          onTriggerTestAlarm={handleTriggerTestNotification}
-          onTriggerTestModal={handleOpenTestVoiceModal}
-          onOpenOnboardingGuide={() => setIsOnboardingGuideOpen(true)}
-          onResetRemindersToDefault={handleResetRemindersToDefault}
+        <SafeAreaView style={styles.safeArea}>
+          <StatusBar style="dark" />
+
+          {appMode === 'patient' ? (
+            <PatientHomeScreen
+              memories={memories}
+              reminders={todayReminders}
+              tab={patientTab}
+              onSelectTab={setPatientTab}
+              onOpenReminder={reminder => showReminder(reminder, false)}
+              onOpenCaregiverMode={() => setAppMode('caregiver')}
+              onOpenPictureFrame={() => setAppMode('frame')}
+              onRefresh={refreshPatient}
+            />
+          ) : (
+            <CaregiverDashboardScreen
+              memories={memories}
+              reminders={reminders}
+              onReturnToPatientView={handleReturnToPatientView}
+              onOpenPictureFrame={() => setAppMode('frame')}
+              onAddMemory={handleOpenAddMemory}
+              onEditMemory={handleOpenEditMemory}
+              onAddReminder={handleOpenAddReminder}
+              onEditReminder={handleOpenEditReminder}
+              onToggleReminder={handleToggleReminder}
+              onRefreshData={runDiagnostics}
+              statusLog={statusLog}
+              onTriggerTestAlarm={handleTriggerTestNotification}
+              onTriggerTestModal={handleOpenTestVoiceModal}
+              onOpenOnboardingGuide={() => setIsOnboardingGuideOpen(true)}
+              onResetRemindersToDefault={handleResetRemindersToDefault}
+            />
+          )}
+
+          {/* Caregiver Memory Add/Edit Modal (Phase 3C) */}
+          <Modal
+            visible={isEditorOpen}
+            animationType="slide"
+            onRequestClose={() => setIsEditorOpen(false)}
+          >
+            <SafeAreaView style={{ flex: 1, backgroundColor: Colors.background }}>
+              <EditMemoryScreen
+                memory={selectedMemoryForEdit}
+                onSave={handleSaveOrDeleteMemory}
+                onCancel={() => setIsEditorOpen(false)}
+                onDelete={handleSaveOrDeleteMemory}
+              />
+            </SafeAreaView>
+          </Modal>
+
+          {/* Caregiver Reminder Add/Edit Modal (Phase 4D) */}
+          <Modal
+            visible={isReminderEditorOpen}
+            animationType="slide"
+            onRequestClose={() => setIsReminderEditorOpen(false)}
+          >
+            <SafeAreaView style={{ flex: 1, backgroundColor: Colors.background }}>
+              <EditReminderScreen
+                reminder={selectedReminderForEdit}
+                onSave={handleSaveOrDeleteReminder}
+                onCancel={() => setIsReminderEditorOpen(false)}
+                onDelete={handleSaveOrDeleteReminder}
+              />
+            </SafeAreaView>
+          </Modal>
+
+          {/* Onboarding Guide Modal (Phase 5D) */}
+          <OnboardingGuideModal
+            visible={isOnboardingGuideOpen}
+            onClose={handleCloseOnboardingGuide}
+            onOpenPictureFrame={() => {
+              handleCloseOnboardingGuide();
+              setAppMode('frame');
+            }}
+          />
+        </SafeAreaView>
+      )}
+      {openReminder && promptReminder && (
+        <VoicePromptModal
+          key={openReminder.day + ':' + promptReminder.id}
+          reminder={promptReminder}
+          autoPlay={openReminder.autoPlay}
+          autoClose={appMode === 'frame' && openReminder.autoPlay}
+          onSetCompleted={changeOpenReminderCompletion}
+          onClose={closeReminder}
         />
       )}
-
-      {/* Caregiver Memory Add/Edit Modal (Phase 3C) */}
-      <Modal
-        visible={isEditorOpen}
-        animationType="slide"
-        onRequestClose={() => setIsEditorOpen(false)}
-      >
-        <SafeAreaView style={{ flex: 1, backgroundColor: Colors.background }}>
-          <EditMemoryScreen
-            memory={selectedMemoryForEdit}
-            onSave={handleSaveOrDeleteMemory}
-            onCancel={() => setIsEditorOpen(false)}
-            onDelete={handleSaveOrDeleteMemory}
-          />
-        </SafeAreaView>
-      </Modal>
-
-      {/* Caregiver Reminder Add/Edit Modal (Phase 4D) */}
-      <Modal
-        visible={isReminderEditorOpen}
-        animationType="slide"
-        onRequestClose={() => setIsReminderEditorOpen(false)}
-      >
-        <SafeAreaView style={{ flex: 1, backgroundColor: Colors.background }}>
-          <EditReminderScreen
-            reminder={selectedReminderForEdit}
-            onSave={handleSaveOrDeleteReminder}
-            onCancel={() => setIsReminderEditorOpen(false)}
-            onDelete={handleSaveOrDeleteReminder}
-          />
-        </SafeAreaView>
-      </Modal>
-
-      {/* Voice Prompt Alert Modal (Phase 4C) */}
-      <VoicePromptModal
-        visible={isPromptModalVisible}
-        reminder={activePromptReminder}
-        onAcknowledge={handleAcknowledgeVoiceModal}
-        onDismiss={() => setIsPromptModalVisible(false)}
-      />
-
-      {/* Onboarding Guide Modal (Phase 5D) */}
-      <OnboardingGuideModal
-        visible={isOnboardingGuideOpen}
-        onClose={handleCloseOnboardingGuide}
-        onOpenPictureFrame={() => {
-          handleCloseOnboardingGuide();
-          setAppMode('frame');
-        }}
-      />
-      </SafeAreaView>
     </SafeAreaProvider>
   );
 }

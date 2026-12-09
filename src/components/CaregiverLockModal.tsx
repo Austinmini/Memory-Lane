@@ -8,6 +8,7 @@ import {
   Animated,
   Vibration,
   Platform,
+  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Typography, Spacing, Radius, TouchTargets } from '../constants';
@@ -136,9 +137,8 @@ export const CaregiverLockModal: React.FC<CaregiverLockModalProps> = ({
       transparent={true}
       onRequestClose={onClose}
     >
-      <View style={styles.overlay}>
-        <SafeAreaView style={styles.modalCardContainer}>
-          <View style={styles.modalCard}>
+      <SafeAreaView style={styles.overlay}>
+        <ScrollView style={styles.modalCardContainer} contentContainerStyle={styles.modalCard} bounces={false}>
             {/* Header / Lock Icon */}
             <View style={styles.header}>
               <View style={styles.iconCircle}>
@@ -292,9 +292,8 @@ export const CaregiverLockModal: React.FC<CaregiverLockModalProps> = ({
                 <Text style={styles.cancelButtonText}>← Return to Patient View</Text>
               </TouchableOpacity>
             </View>
-          </View>
-        </SafeAreaView>
-      </View>
+        </ScrollView>
+      </SafeAreaView>
     </Modal>
   );
 };
@@ -308,22 +307,22 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
   },
   modalCardContainer: {
+    flexGrow: 0,
+    flexShrink: 1,
     width: '100%',
     maxWidth: 420,
-    alignItems: 'center',
-  },
-  modalCard: {
-    width: '100%',
     backgroundColor: Colors.surface,
     borderRadius: Radius.lg,
-    padding: Spacing.lg,
-    alignItems: 'center',
     borderWidth: 1.5,
     borderColor: Colors.border,
     shadowColor: '#000',
     shadowOpacity: 0.15,
     shadowRadius: 16,
     elevation: 8,
+  },
+  modalCard: {
+    padding: Spacing.md,
+    alignItems: 'center',
   },
   header: {
     alignItems: 'center',
@@ -368,7 +367,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.danger,
   },
   messageBox: {
-    height: 28,
+    minHeight: 28,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: Spacing.sm,
@@ -377,6 +376,7 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     color: Colors.danger,
     fontWeight: '700',
+    textAlign: 'center',
   },
   hintText: {
     ...Typography.caption,
@@ -394,7 +394,8 @@ const styles = StyleSheet.create({
   },
   keyButton: {
     flex: 1,
-    height: 64,
+    minWidth: 0,
+    minHeight: TouchTargets.minHeight,
     backgroundColor: Colors.surfaceMuted,
     borderRadius: Radius.md,
     justifyContent: 'center',
@@ -415,13 +416,15 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '600',
     color: Colors.textSecondary,
+    textAlign: 'center',
   },
   holdSection: {
     width: '100%',
     marginTop: Spacing.md,
   },
   holdButton: {
-    height: 48,
+    minHeight: 48,
+    padding: Spacing.sm,
     backgroundColor: Colors.accentWarmLight,
     borderRadius: Radius.md,
     justifyContent: 'center',
@@ -443,6 +446,7 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     fontWeight: '700',
     color: Colors.accentWarm,
+    textAlign: 'center',
   },
   footer: {
     width: '100%',

@@ -7,12 +7,12 @@ import {
   StyleSheet,
   ScrollView,
   Alert,
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Switch,
 } from 'react-native';
 import { Colors, Typography, Spacing, Radius, TouchTargets } from '../constants';
+import { EditorHeader } from '../components/EditorHeader';
 import { ReminderCategory, ReminderRecord } from '../db/types';
 import { ReminderRepository } from '../db/reminderRepository';
 import {
@@ -34,7 +34,8 @@ import {
   stopActiveAudio,
   stopAllAudio,
 } from '../services/audioService';
-import { formatDisplayTime } from '../components/ReminderCard';
+import { ReminderCard } from '../components/ReminderCard';
+import { formatDisplayTime } from '../constants/reminderPresentation';
 
 export interface RoutineTemplate {
   title: string;
@@ -139,6 +140,7 @@ export const EditReminderScreen: React.FC<EditReminderScreenProps> = ({
 
   const [isSaving, setIsSaving] = useState(false);
   const [isPlayingPreview, setIsPlayingPreview] = useState(false);
+  const [showCardPreview, setShowCardPreview] = useState(false);
 
   // Caregiver Voice Recording states
   const [audioUri, setAudioUri] = useState<string | null>(reminder?.audioUri || null);
@@ -473,38 +475,12 @@ export const EditReminderScreen: React.FC<EditReminderScreenProps> = ({
         contentContainerStyle={styles.container}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Navigation Bar */}
-        <View style={styles.headerRow}>
-          <TouchableOpacity
-            style={styles.cancelButton}
-            onPress={onCancel}
-            activeOpacity={0.7}
-            disabled={isSaving}
-          >
-            <Text style={[Typography.bodyMediumBold, { color: Colors.textSecondary }]}>
-              ✕ Cancel
-            </Text>
-          </TouchableOpacity>
-
-          <Text style={[Typography.h2, { color: Colors.primary }]}>
-            {isEditing ? 'Edit Reminder' : 'Add Routine'}
-          </Text>
-
-          <TouchableOpacity
-            style={[styles.saveButton, isSaving && { opacity: 0.6 }]}
-            onPress={handleSave}
-            activeOpacity={0.8}
-            disabled={isSaving}
-          >
-            {isSaving ? (
-              <ActivityIndicator size="small" color={Colors.textInverse} />
-            ) : (
-              <Text style={[Typography.button, { color: Colors.textInverse }]}>
-                Save
-              </Text>
-            )}
-          </TouchableOpacity>
-        </View>
+        <EditorHeader
+          title={isEditing ? 'Edit Reminder' : 'Add Routine'}
+          isSaving={isSaving}
+          onCancel={onCancel}
+          onSave={handleSave}
+        />
 
         {/* Quick Routine Preset Templates */}
         {!isEditing && (
@@ -525,7 +501,7 @@ export const EditReminderScreen: React.FC<EditReminderScreenProps> = ({
                   activeOpacity={0.7}
                 >
                   <Text style={styles.templateEmoji}>{tpl.emoji}</Text>
-                  <Text style={[Typography.badge, { color: Colors.textPrimary, marginTop: 4 }]}>
+                  <Text style={styles.templateTitle}>
                     {tpl.title}
                   </Text>
                   <Text style={[Typography.caption, { color: Colors.primary, fontWeight: '700', marginTop: 2 }]}>
@@ -546,7 +522,7 @@ export const EditReminderScreen: React.FC<EditReminderScreenProps> = ({
             style={styles.textInput}
             value={title}
             onChangeText={setTitle}
-            placeholder="e.g. Morning Medication, Lunch, Glass of Water"
+            placeholder="e.g. Morning medication"
             placeholderTextColor={Colors.textMuted}
             returnKeyType="next"
             maxLength={50}
@@ -607,7 +583,7 @@ export const EditReminderScreen: React.FC<EditReminderScreenProps> = ({
           <Text style={[Typography.caption, { color: Colors.textSecondary, marginTop: Spacing.md, marginBottom: Spacing.xs, fontWeight: '600' }]}>
             Hour:
           </Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.timeScroll}>
+          <View style={styles.chipsWrap}>
             {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((h) => {
               const isSelected = selectedHour12 === h;
               return (
@@ -623,7 +599,7 @@ export const EditReminderScreen: React.FC<EditReminderScreenProps> = ({
                 </TouchableOpacity>
               );
             })}
-          </ScrollView>
+          </View>
 
           {/* Minute Selector */}
           <Text style={[Typography.caption, { color: Colors.textSecondary, marginTop: Spacing.md, marginBottom: Spacing.xs, fontWeight: '600' }]}>
@@ -807,13 +783,29 @@ export const EditReminderScreen: React.FC<EditReminderScreenProps> = ({
             activeOpacity={0.8}
           >
             <Text style={styles.voiceIcon}>{isPlayingPreview ? '⏹' : '🔊'}</Text>
-            <Text style={[Typography.bodyMediumBold, { color: Colors.textInverse, marginLeft: Spacing.sm }]}>
+            <Text style={[Typography.bodyMediumBold, styles.voicePreviewText]}>
               {isPlayingPreview ? 'Stop Voice Preview' : 'Test Calming Voice Narration'}
             </Text>
           </TouchableOpacity>
         </View>
 
         {/* Repeat Daily & Enabled Toggles */}
+        <View style={styles.card}>
+          <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: showCardPreview }}
+            disabled={isRecording} style={styles.outlineButton} onPress={() => {
+              void stopAllAudio();
+              setShowCardPreview(!showCardPreview);
+            }}>
+            <Text style={styles.outlineButtonText}>{showCardPreview ? 'Close preview' : 'Preview reminder'}</Text>
+          </TouchableOpacity>
+          {showCardPreview && !isRecording && <ReminderCard reminder={{
+            id: reminder?.id ?? 'preview', title: title.trim() || 'Untitled routine',
+            category, timeOfDay, spokenMessage: spokenMessage.trim(), audioUri,
+            repeatDaily: Number(repeatDaily), isEnabled: Number(isEnabled),
+            isCompletedToday: 0, lastCompletedDate: null, notificationId: null,
+            createdAt: 0, updatedAt: 0,
+          }} />}
+        </View>
         <View style={[styles.card, styles.switchRow]}>
           <View style={{ flex: 1, paddingRight: Spacing.md }}>
             <Text style={[Typography.h3, { color: Colors.textPrimary }]}>
@@ -848,7 +840,7 @@ export const EditReminderScreen: React.FC<EditReminderScreenProps> = ({
           />
         </View>
 
-        {reminder?.repeatDaily && reminder.isEnabled ? <View>
+        {reminder?.repeatDaily && reminder.isEnabled ? <View style={styles.oneDayActions}>
           <TouchableOpacity disabled={isSaving} style={styles.outlineButton} onPress={() => changeToday(timeOfDay)}>
             <Text style={styles.outlineButtonText}>Move today only to {displayFormattedTime}</Text>
           </TouchableOpacity>
@@ -883,31 +875,6 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     paddingBottom: Spacing.xxl,
   },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: Spacing.sm,
-    marginBottom: Spacing.md,
-  },
-  cancelButton: {
-    minHeight: TouchTargets.minHeight,
-    paddingHorizontal: Spacing.sm,
-    justifyContent: 'center',
-  },
-  saveButton: {
-    backgroundColor: Colors.primary,
-    paddingHorizontal: Spacing.lg,
-    minHeight: 48,
-    borderRadius: Radius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
-  },
   card: {
     backgroundColor: Colors.surface,
     borderRadius: Radius.lg,
@@ -938,6 +905,13 @@ const styles = StyleSheet.create({
   templateEmoji: {
     fontSize: 28,
   },
+  templateTitle: {
+    ...Typography.badge,
+    flexGrow: 1,
+    marginTop: Spacing.xs,
+    textAlign: 'center',
+    color: Colors.textPrimary,
+  },
   textInput: {
     backgroundColor: Colors.surfaceElevated,
     borderWidth: 1,
@@ -965,9 +939,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.surfaceElevated,
+    maxWidth: '100%',
   },
   rowBetween: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
     justifyContent: 'space-between',
     alignItems: 'center',
   },
@@ -976,11 +953,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.xs,
     borderRadius: Radius.full,
-  },
-  timeScroll: {
-    flexDirection: 'row',
-    gap: Spacing.xs + 2,
-    paddingVertical: Spacing.xs,
+    maxWidth: '100%',
   },
   timeChip: {
     paddingHorizontal: Spacing.md,
@@ -1024,6 +997,13 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
     marginTop: Spacing.md,
     paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    gap: Spacing.sm,
+  },
+  voicePreviewText: {
+    color: Colors.textInverse,
+    flexShrink: 1,
+    textAlign: 'center',
   },
   voiceIcon: {
     fontSize: 22,
@@ -1033,6 +1013,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  oneDayActions: {
+    gap: Spacing.sm,
   },
   deleteButton: {
     backgroundColor: Colors.dangerLight,
@@ -1046,12 +1029,14 @@ const styles = StyleSheet.create({
   },
   recordingHeaderRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.sm,
   },
   recordingHeaderTitleWrap: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 160,
     marginRight: Spacing.xs,
   },
   activeAudioPill: {
@@ -1140,6 +1125,7 @@ const styles = StyleSheet.create({
   },
   secondaryAudioButton: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1160,12 +1146,14 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
     fontSize: 14,
     fontWeight: '600',
+    textAlign: 'center',
   },
   secondaryAudioButtonDangerText: {
     ...Typography.button,
     color: Colors.danger,
     fontSize: 14,
     fontWeight: '600',
+    textAlign: 'center',
   },
   primaryActionButton: {
     backgroundColor: Colors.primary,
@@ -1180,6 +1168,7 @@ const styles = StyleSheet.create({
     ...Typography.button,
     color: Colors.textInverse,
     fontSize: 14,
+    textAlign: 'center',
   },
   outlineButton: {
     borderWidth: 1.5,
@@ -1188,6 +1177,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     minHeight: 46,
     backgroundColor: Colors.surfaceElevated,
   },
@@ -1195,6 +1185,7 @@ const styles = StyleSheet.create({
     ...Typography.button,
     color: Colors.textPrimary,
     fontSize: 14,
+    textAlign: 'center',
   },
   recordNewButton: {
     flexDirection: 'row',

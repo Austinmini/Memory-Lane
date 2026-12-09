@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -6,7 +6,6 @@ import {
   View,
   Image,
   Animated,
-  Dimensions,
   Platform,
   StatusBar as RNStatusBar,
   useWindowDimensions,
@@ -15,32 +14,31 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
-import { Colors, Typography, Spacing, Radius, TouchTargets, resolveMemoryImageSource } from '../constants';
+import { Colors, Typography, Spacing, Radius, resolveMemoryImageSource } from '../constants';
 import { MemoryRecord, ReminderRecord } from '../db/types';
-import { speakCalmly, speakMemory, stopSpeaking } from '../services/speechService';
-import { playReminderAudio, stopAllAudio } from '../services/audioService';
-import {
-  addNotificationReceivedListener,
-  addNotificationResponseReceivedListener,
-} from '../services/notificationService';
-import { formatDisplayTime } from '../components/ReminderCard';
+import { speakMemory } from '../services/speechService';
+import { localDay } from '../db/reminderRepository';
+import { formatDisplayTime, localTimeOfDay, nextPendingReminder, reminderStatus } from '../constants/reminderPresentation';
 
 export interface PictureFrameScreenProps {
   memories: MemoryRecord[];
   reminders: ReminderRecord[];
   onExit: () => void;
-  onToggleReminder: (reminder: ReminderRecord) => Promise<void> | void;
+  isReminderOpen: boolean;
+  onOpenReminder: (reminder: ReminderRecord) => void;
+  onScheduledReminder: (reminder: ReminderRecord) => void;
   slideDurationSeconds?: number;
 }
 
 const DEFAULT_SLIDE_INTERVAL_SEC = 12;
-const REMINDER_AUTO_DISMISS_SEC = 60;
 
 export const PictureFrameScreen: React.FC<PictureFrameScreenProps> = ({
   memories,
   reminders,
   onExit,
-  onToggleReminder,
+  isReminderOpen,
+  onOpenReminder,
+  onScheduledReminder,
   slideDurationSeconds = DEFAULT_SLIDE_INTERVAL_SEC,
 }) => {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -91,11 +89,7 @@ export const PictureFrameScreen: React.FC<PictureFrameScreenProps> = ({
   const [currentTimeStr, setCurrentTimeStr] = useState('');
   const [currentDateStr, setCurrentDateStr] = useState('');
 
-  // Active voice reminder prompt state
-  const [activeReminder, setActiveReminder] = useState<ReminderRecord | null>(null);
-  const [reminderSecondsLeft, setReminderSecondsLeft] = useState(REMINDER_AUTO_DISMISS_SEC);
-  const reminderTimerRef = useRef<any>(null);
-  const lastTriggeredReminderId = useRef<string | null>(null);
+  const shownReminders = useRef({ day: localDay(), ids: new Set<string>() });
 
   // Cross-fade animation for photos
   const fadeAnim = useRef(new Animated.Value(1)).current;
@@ -125,43 +119,11 @@ export const PictureFrameScreen: React.FC<PictureFrameScreenProps> = ({
     return () => clearInterval(interval);
   }, []);
 
-  // Find the next upcoming pending reminder for today
-  const upcomingReminder = useMemo(() => {
-    if (!reminders || reminders.length === 0) return null;
+  const upcomingReminder = nextPendingReminder(reminders);
+  const upcomingStatus = upcomingReminder ? reminderStatus(upcomingReminder, new Date()) : '';
 
-    const enabled = reminders.filter((r) => r.isEnabled === 1);
-    if (enabled.length === 0) return null;
-
-    const now = new Date();
-    const currentMinutes = now.getHours() * 60 + now.getMinutes();
-
-    // Pending reminders today (not yet completed)
-    const pendingToday = enabled
-      .filter((r) => !r.isCompletedToday)
-      .map((r) => {
-        const parts = r.timeOfDay.split(':').map(Number);
-        const minutes = (parts[0] || 0) * 60 + (parts[1] || 0);
-        return { reminder: r, minutes };
-      })
-      .sort((a, b) => a.minutes - b.minutes);
-
-    // Prefer the first reminder scheduled for now or later today
-    const nextToday = pendingToday.find((item) => item.minutes >= currentMinutes);
-    if (nextToday) {
-      return nextToday.reminder;
-    }
-
-    // If there are pending reminders earlier today (overdue today), show the earliest
-    if (pendingToday.length > 0) {
-      return pendingToday[0].reminder;
-    }
-
-    return null;
-  }, [reminders, currentTimeStr]);
-
-  const handleSpeakUpcomingReminder = () => {
-    if (!upcomingReminder) return;
-    playReminderAudio(upcomingReminder);
+  const openUpcomingReminder = () => {
+    if (upcomingReminder) onOpenReminder(upcomingReminder);
   };
 
   // Auto-hide controls after 5 seconds of inactivity
@@ -186,7 +148,7 @@ export const PictureFrameScreen: React.FC<PictureFrameScreenProps> = ({
 
   // Slideshow advance timer (only runs when no reminder is active and not paused)
   useEffect(() => {
-    if (memories.length <= 1 || isPaused || activeReminder) return;
+    if (memories.length <= 1 || isPaused || isReminderOpen) return;
 
     const interval = setInterval(() => {
       // Smooth fade transition
@@ -205,126 +167,25 @@ export const PictureFrameScreen: React.FC<PictureFrameScreenProps> = ({
     }, slideDurationSeconds * 1000);
 
     return () => clearInterval(interval);
-  }, [memories.length, isPaused, activeReminder, slideDurationSeconds]);
+  }, [memories.length, isPaused, isReminderOpen, slideDurationSeconds]);
 
-  // Handle Voice Reminder Trigger
-  const triggerVoiceReminder = (reminder: ReminderRecord) => {
-    setActiveReminder(reminder);
-    setReminderSecondsLeft(REMINDER_AUTO_DISMISS_SEC);
-    showControlsTemporarily();
-
-    // Play reminder audio (Caregiver voice recording or TTS fallback)
-    playReminderAudio(reminder);
-
-    // Start 60-second auto-dismiss countdown
-    if (reminderTimerRef.current) {
-      clearInterval(reminderTimerRef.current);
-    }
-
-    let seconds = REMINDER_AUTO_DISMISS_SEC;
-    reminderTimerRef.current = setInterval(() => {
-      seconds -= 1;
-      setReminderSecondsLeft(seconds);
-      if (seconds <= 0) {
-        clearInterval(reminderTimerRef.current);
-        reminderTimerRef.current = null;
-        dismissReminder();
-      }
-    }, 1000);
-  };
-
-  const dismissReminder = () => {
-    if (reminderTimerRef.current) {
-      clearInterval(reminderTimerRef.current);
-      reminderTimerRef.current = null;
-    }
-    stopAllAudio();
-    setActiveReminder(null);
-  };
-
-  const handleAcknowledgeReminder = async () => {
-    stopAllAudio();
-    if (activeReminder) {
-      await onToggleReminder(activeReminder);
-    }
-    dismissReminder();
-  };
-
-  // Schedule Watcher: checks if current time matches any pending routine reminder
+  // Keep the in-frame schedule working when OS notifications are delayed or unavailable.
   useEffect(() => {
+    if (isReminderOpen) return;
     const checkSchedule = () => {
-      if (activeReminder) return;
-
-      const now = new Date();
-      const currentHours = now.getHours().toString().padStart(2, '0');
-      const currentMinutes = now.getMinutes().toString().padStart(2, '0');
-      const current24 = `${currentHours}:${currentMinutes}`;
-
-      const matching = reminders.find(
-        (r) =>
-          r.isEnabled === 1 &&
-          !r.isCompletedToday &&
-          r.timeOfDay === current24 &&
-          lastTriggeredReminderId.current !== `${r.id}_${current24}`
-      );
-
-      if (matching) {
-        lastTriggeredReminderId.current = `${matching.id}_${current24}`;
-        triggerVoiceReminder(matching);
-      }
+      const day = localDay();
+      if (shownReminders.current.day !== day) shownReminders.current = { day, ids: new Set() };
+      const time = localTimeOfDay(new Date());
+      const matching = reminders.find(reminder =>
+        reminder.isEnabled === 1 && !reminder.isCompletedToday &&
+        reminder.timeOfDay === time && !shownReminders.current.ids.has(reminder.id));
+      if (!matching) return;
+      shownReminders.current.ids.add(matching.id);
+      onScheduledReminder(matching);
     };
-
     const interval = setInterval(checkSchedule, 2000);
     return () => clearInterval(interval);
-  }, [reminders, activeReminder]);
-
-  // Listen to incoming local notifications
-  useEffect(() => {
-    const subReceived = addNotificationReceivedListener((notification) => {
-      const data = notification.request.content.data;
-      const reminderId = data?.reminderId;
-      const reminder = reminders.find((r) => r.id === reminderId);
-      if (reminder) {
-        triggerVoiceReminder(reminder);
-      } else if (data?.title || notification.request.content.title) {
-        const tempReminder: ReminderRecord = {
-          id: (reminderId as string) || `rem_${Date.now()}`,
-          title: (data?.title as string) || notification.request.content.title || 'Daily Routine',
-          category: (data?.category as any) || 'hydration',
-          timeOfDay: (data?.timeOfDay as string) || '12:00',
-          spokenMessage:
-            (data?.spokenMessage as string) ||
-            notification.request.content.body ||
-            'Time for your daily routine.',
-          repeatDaily: 1,
-          isEnabled: 1,
-          isCompletedToday: 0,
-          lastCompletedDate: null,
-          notificationId: null,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        };
-        triggerVoiceReminder(tempReminder);
-      }
-    });
-
-    const subResponse = addNotificationResponseReceivedListener((response) => {
-      const data = response.notification.request.content.data;
-      const reminderId = data?.reminderId;
-      const reminder = reminders.find((r) => r.id === reminderId);
-      if (reminder) {
-        triggerVoiceReminder(reminder);
-      }
-    });
-
-    return () => {
-      subReceived.remove();
-      subResponse.remove();
-      if (reminderTimerRef.current) {
-        clearInterval(reminderTimerRef.current);
-      }
-    };
-  }, [reminders]);
+  }, [reminders, isReminderOpen, onScheduledReminder]);
 
   const currentMemory = memories[currentIndex] || null;
 
@@ -342,7 +203,7 @@ export const PictureFrameScreen: React.FC<PictureFrameScreenProps> = ({
 
   const handleSpeakCurrentMemory = () => {
     if (currentMemory) {
-      speakCalmly(currentMemory.title);
+      void speakMemory(currentMemory.title, currentMemory.relationship, currentMemory.story);
     }
   };
 
@@ -449,10 +310,10 @@ export const PictureFrameScreen: React.FC<PictureFrameScreenProps> = ({
             {upcomingReminder ? (
               <TouchableOpacity
                 style={styles.largeUpcomingCard}
-                onPress={handleSpeakUpcomingReminder}
+                onPress={openUpcomingReminder}
                 activeOpacity={0.8}
                 accessibilityRole="button"
-                accessibilityLabel={`Upcoming reminder: ${upcomingReminder.title} at ${formatDisplayTime(upcomingReminder.timeOfDay)}`}
+                accessibilityLabel={`${upcomingStatus}: ${upcomingReminder.title} at ${formatDisplayTime(upcomingReminder.timeOfDay)}`}
               >
                 <View style={styles.skinnyUpcomingEmojiCircle}>
                   <Text style={styles.skinnyUpcomingEmoji}>
@@ -460,7 +321,7 @@ export const PictureFrameScreen: React.FC<PictureFrameScreenProps> = ({
                   </Text>
                 </View>
 
-                <Text style={styles.skinnyUpcomingTag}>UPCOMING</Text>
+                <Text style={styles.skinnyUpcomingTag}>{upcomingStatus}</Text>
                 <Text style={styles.skinnyUpcomingTime}>
                   {formatDisplayTime(upcomingReminder.timeOfDay)}
                 </Text>
@@ -470,7 +331,7 @@ export const PictureFrameScreen: React.FC<PictureFrameScreenProps> = ({
                 </Text>
 
                 <View style={styles.skinnyListenBadge}>
-                  <Text style={styles.skinnyListenText}>🔊 Listen</Text>
+                  <Text style={styles.skinnyListenText}>View reminder</Text>
                 </View>
               </TouchableOpacity>
             ) : (
@@ -500,22 +361,22 @@ export const PictureFrameScreen: React.FC<PictureFrameScreenProps> = ({
               {upcomingReminder && (
                 <TouchableOpacity
                   style={styles.upcomingReminderChip}
-                  onPress={handleSpeakUpcomingReminder}
+                  onPress={openUpcomingReminder}
                   activeOpacity={0.8}
                   accessibilityRole="button"
-                  accessibilityLabel={`Upcoming reminder: ${upcomingReminder.title} at ${formatDisplayTime(upcomingReminder.timeOfDay)}`}
+                  accessibilityLabel={`${upcomingStatus}: ${upcomingReminder.title} at ${formatDisplayTime(upcomingReminder.timeOfDay)}`}
                 >
                   <Text style={styles.upcomingEmoji}>
                     {getCategoryEmoji(upcomingReminder.category)}
                   </Text>
                   <View style={styles.upcomingTextWrap}>
                     <View style={styles.upcomingTimeRow}>
-                      <Text style={styles.upcomingPrefix}>Upcoming ·</Text>
+                      <Text style={styles.upcomingPrefix}>{upcomingStatus} ·</Text>
                       <Text style={styles.upcomingTimeText}>
                         {formatDisplayTime(upcomingReminder.timeOfDay)}
                       </Text>
                     </View>
-                    <Text style={styles.upcomingTitleText} numberOfLines={1}>
+                    <Text style={styles.upcomingTitleText} numberOfLines={2}>
                       {upcomingReminder.title}
                     </Text>
                   </View>
@@ -583,7 +444,7 @@ export const PictureFrameScreen: React.FC<PictureFrameScreenProps> = ({
       )}
 
       {/* Bottom Photo Title Overlay (Only picture title, no tag or description) */}
-      {currentMemory && !activeReminder && (
+      {currentMemory && !isReminderOpen && (
         <View style={styles.bottomCaptionContainer} pointerEvents="box-none">
           <View style={styles.titleCard}>
             <Text style={[Typography.h1, styles.captionTitle]}>
@@ -593,81 +454,9 @@ export const PictureFrameScreen: React.FC<PictureFrameScreenProps> = ({
         </View>
       )}
 
-      {/* ========================================================= */}
-      {/* ACTIVE SCHEDULED VOICE REMINDER OVERLAY                   */}
-      {/* ========================================================= */}
-      {activeReminder && (
-        <View style={styles.reminderOverlayBackdrop}>
-          <View style={styles.reminderPromptCard}>
-            {/* Auto-dismiss Countdown Progress Bar */}
-            <View style={styles.countdownTrack}>
-              <View
-                style={[
-                  styles.countdownBar,
-                  {
-                    width: `${Math.round(
-                      (reminderSecondsLeft / REMINDER_AUTO_DISMISS_SEC) * 100
-                    )}%`,
-                  },
-                ]}
-              />
-            </View>
-
-            <View style={styles.reminderHeaderRow}>
-              <View style={styles.reminderIconCircle}>
-                <Text style={styles.reminderCategoryEmoji}>
-                  {getCategoryEmoji(activeReminder.category)}
-                </Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.reminderTimeTag}>
-                  ⏰ Scheduled for {formatDisplayTime(activeReminder.timeOfDay)}
-                </Text>
-                <Text style={[Typography.h1, { color: Colors.primary }]}>
-                  {activeReminder.title}
-                </Text>
-              </View>
-            </View>
-
-            {/* Spoken Instruction Box */}
-            <View style={styles.reminderInstructionBox}>
-              <Text style={[Typography.bodyLarge, styles.reminderInstructionText]}>
-                "{activeReminder.spokenMessage}"
-              </Text>
-            </View>
-
-            <Text style={styles.autoDismissNotice}>
-              Auto-returning to photo slideshow in {reminderSecondsLeft}s
-            </Text>
-
-            {/* Action Buttons */}
-            <View style={styles.reminderActionsRow}>
-              <TouchableOpacity
-                style={styles.replayVoiceButton}
-                onPress={() => playReminderAudio(activeReminder)}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.replayVoiceText}>
-                  {activeReminder.audioUri ? '🎙️ Hear Family Voice' : '🔊 Hear Again'}
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.doneActionButton}
-                onPress={handleAcknowledgeReminder}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.doneActionText}>✓ Done</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      )}
     </View>
   );
 };
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 const styles = StyleSheet.create({
   container: {
@@ -725,17 +514,20 @@ const styles = StyleSheet.create({
   },
   topBar: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    paddingLeft: 6, // Moved right to the left edge as requested
-    paddingRight: Spacing.xl + 36, // Generous clearance so Expo Go floating dev menu widget doesn't collide
-    paddingTop: Platform.OS === 'android' ? Spacing.md + 6 : Spacing.md,
+    paddingHorizontal: Spacing.sm,
+    paddingTop: Spacing.sm,
     paddingBottom: Spacing.sm,
   },
   topLeftCluster: {
     alignItems: 'flex-start',
     gap: 6,
-    maxWidth: '52%',
+    flexGrow: 1,
+    flexBasis: 120,
+    minWidth: 0,
   },
   ambientClockBadge: {
     backgroundColor: 'rgba(15, 23, 19, 0.82)',
@@ -783,6 +575,7 @@ const styles = StyleSheet.create({
   },
   upcomingTimeRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 3,
   },
@@ -809,8 +602,12 @@ const styles = StyleSheet.create({
   },
   topActionsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: Spacing.md,
+    justifyContent: 'flex-end',
+    marginLeft: 'auto',
+    maxWidth: '100%',
+    gap: Spacing.sm,
   },
   iconButton: {
     width: 56,
@@ -832,7 +629,8 @@ const styles = StyleSheet.create({
   exitButton: {
     minHeight: 56,
     backgroundColor: 'rgba(15, 23, 19, 0.90)',
-    paddingHorizontal: Spacing.xl,
+    paddingHorizontal: Spacing.md,
+    maxWidth: '100%',
     paddingVertical: Spacing.xs,
     borderRadius: Radius.full,
     borderWidth: 2,
@@ -1051,120 +849,5 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.3,
     textAlign: 'center',
-  },
-  reminderOverlayBackdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(15, 23, 19, 0.88)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.lg,
-    zIndex: 50,
-  },
-  reminderPromptCard: {
-    width: '100%',
-    maxWidth: 500,
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.lg,
-    padding: Spacing.xl,
-    borderWidth: 2,
-    borderColor: Colors.accentWarm,
-    shadowColor: '#000',
-    shadowOpacity: 0.35,
-    shadowRadius: 20,
-    elevation: 12,
-    overflow: 'hidden',
-  },
-  countdownTrack: {
-    height: 5,
-    backgroundColor: Colors.surfaceMuted,
-    marginHorizontal: -Spacing.xl,
-    marginTop: -Spacing.xl,
-    marginBottom: Spacing.lg,
-  },
-  countdownBar: {
-    height: '100%',
-    backgroundColor: Colors.accentWarm,
-  },
-  reminderHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    marginBottom: Spacing.md,
-  },
-  reminderIconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: Colors.accentWarmLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: Colors.accentWarm,
-  },
-  reminderCategoryEmoji: {
-    fontSize: 32,
-  },
-  reminderTimeTag: {
-    ...Typography.caption,
-    color: Colors.accentWarm,
-    fontWeight: '700',
-    marginBottom: 2,
-  },
-  reminderInstructionBox: {
-    backgroundColor: Colors.surfaceElevated,
-    borderRadius: Radius.md,
-    padding: Spacing.md,
-    borderLeftWidth: 4,
-    borderLeftColor: Colors.accentWarm,
-    marginBottom: Spacing.md,
-  },
-  reminderInstructionText: {
-    color: Colors.textPrimary,
-    fontStyle: 'italic',
-    lineHeight: 30,
-  },
-  autoDismissNotice: {
-    ...Typography.caption,
-    color: Colors.textMuted,
-    textAlign: 'center',
-    marginBottom: Spacing.lg,
-  },
-  reminderActionsRow: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    justifyContent: 'flex-end',
-  },
-  replayVoiceButton: {
-    flex: 1,
-    minHeight: TouchTargets.minHeight,
-    borderRadius: Radius.full,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: Colors.surfaceElevated,
-  },
-  replayVoiceText: {
-    ...Typography.button,
-    color: Colors.primary,
-    fontSize: 17,
-  },
-  doneActionButton: {
-    flex: 1.3,
-    minHeight: TouchTargets.minHeight,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  doneActionText: {
-    ...Typography.button,
-    color: Colors.textInverse,
-    fontSize: 18,
-    fontWeight: '700',
   },
 });

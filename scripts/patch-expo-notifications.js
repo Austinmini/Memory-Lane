@@ -3,6 +3,20 @@ const path = require('path');
 
 const expoNotificationsDir = path.join(__dirname, '..', 'node_modules', 'expo-notifications', 'build');
 
+// Android delivers scheduled requests through this receiver even when JS is stopped.
+// Skip presentation on the exception date but still reschedule the daily request.
+const delegatePath = path.join(expoNotificationsDir, '..', 'android/src/main/java/expo/modules/notifications/service/delegates/ExpoSchedulingDelegate.kt');
+const delegate = fs.readFileSync(delegatePath, 'utf8');
+if (!delegate.includes('memoryLaneSkipDay')) {
+  const receive = 'NotificationsService.receive(context, Notification(notificationRequest))';
+  if (!delegate.includes(receive)) throw new Error('Review Android daily exception support for this Expo version.');
+  fs.writeFileSync(delegatePath, delegate.replace(receive, `val skipDay = notificationRequest.content.body?.optString("memoryLaneSkipDay")
+      val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+      if (skipDay != today) {
+        ${receive}
+      }`));
+}
+
 if (fs.existsSync(expoNotificationsDir)) {
   // 1. Patch TopicSubscriptionModule.android.js
   const topicPath = path.join(expoNotificationsDir, 'TopicSubscriptionModule.android.js');

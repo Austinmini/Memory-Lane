@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Typography scale and layout guidelines optimized for dementia care & elders.
  * Key rules:
  * - Minimum body text size >= 18pt to assist low-vision users.
@@ -100,7 +100,8 @@ export const Typography = {
 export const TouchTargets = {
   minHeight: 56,     // Minimum accessible button height in dp
   minWidth: 56,      // Minimum accessible button width in dp
-  largeButton: 68,   // High-confidence primary button height (e.g. "Listen", "Done")
+  largeButton: 64,   // Material 3 Expressive tactile target (Done button, Voice CTA)
+  hugeButton: 72,    // Oversized primary actions
   iconSizeLarge: 36,
   iconSizeMedium: 28,
 } as const;
@@ -115,8 +116,10 @@ export const Spacing = {
 } as const;
 
 export const Radius = {
-  sm: 8,
-  md: 16,
-  lg: 24,
-  full: 9999,
+  xs: 6,
+  sm: 10,
+  md: 18,
+  lg: 28,      // Material 3 Expressive rounded container
+  xl: 36,      // Organic header banner curves
+  full: 9999,  // Pill radius
 } as const;

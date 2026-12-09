@@ -6,45 +6,49 @@
  */
 
 export const Colors = {
-  // Primary brand / calming nature tones
-  primary: '#1E4D38',        // Deep Evergreen / Sage - grounding, high contrast
-  primaryLight: '#E8F2EC',   // Soft mint tint for card backgrounds
-  primaryMuted: '#2D5A47',   // Balanced sage for action buttons
-  primaryPressed: '#163829', // Darker active state
+  // Primary brand / Expressive Forest Evergreen (M3 anchor)
+  primary: '#1A4D36',        // Deep Forest Evergreen - grounding, high contrast WCAG AAA
+  primaryLight: '#E8F3EC',   // Soft mint tonal surface for chips and active containers
+  primaryContainer: '#235D43', // Mid evergreen tonal container
+  primaryMuted: '#2D614A',   // Balanced sage for action buttons
+  primaryPressed: '#123927', // Deeper active press state
 
-  // Accent & attention colors (gentle, never alarming)
-  accentWarm: '#B86B14',     // Warm Amber for non-intrusive reminders
-  accentWarmLight: '#FEF6ED',// Cream amber for alerts
+  // Accent & Attention colors (Terracotta & Warm Clay from Material 3 Expressive)
+  accentWarm: '#C86A4B',     // Terracotta Amber for "Read Day" and high-visibility actions
+  accentWarmLight: '#FDF2EC',// Warm clay cream background
+  accentWarmPressed: '#B3583A',// Active terracotta press
   accentBlue: '#2A5D88',     // Soothing sky slate for secondary actions
   accentBlueLight: '#EEF5FA',
+  accentMint: '#D2E8DA',     // Expressive mint chip container for relationship badges
 
   // Status & Routine Indicators
   success: '#1D6B42',        // Deep forest green for completed tasks
-  successLight: '#E9F5EE',
+  successLight: '#E8F5ED',   // Soft success background
   danger: '#A82828',         // Controlled crimson for delete/destructive actions
   dangerLight: '#FDECEC',    // Soft tinted red for warning backgrounds
   info: '#205B7A',           // Clear informational indicator
   infoLight: '#EBF4F9',
 
   // Neutrals & Readability Backgrounds (Warm cream to reduce screen glare)
-  background: '#F9FAF8',     // Calming warm off-white (less harsh than pure #FFF)
-  surface: '#FFFFFF',        // Pure white for card elevation
+  background: '#FBF9F4',     // Calming warm cream canvas (Material 3 Expressive)
+  surface: '#FFFFFF',        // Pure white for elevated cards
   surfaceElevated: '#FFFFFF',
-  surfaceMuted: '#F1F4F1',   // Subtle distinction for list rows
+  surfaceTonal: '#F4F1EA',   // Subtle tonal elevation surface
+  surfaceMuted: '#EFECE4',   // Distinct warm surface for list rows
 
   // High-Contrast Typography (Exceeds WCAG AAA 7:1 ratio)
   textPrimary: '#141E18',    // Deep Charcoal Forest - near black with soft warmth
-  textSecondary: '#3E4F45',  // Medium high-contrast charcoal green
-  textMuted: '#5C7064',      // Supporting helper text (still passes AA)
-  textInverse: '#FFFFFF',    // White text on dark buttons
+  textSecondary: '#384A3F',  // Medium high-contrast charcoal green
+  textMuted: '#5F7266',      // Supporting helper text (still passes AA)
+  textInverse: '#FFFFFF',    // Crisp white text on dark buttons
 
   // Borders & Dividers (Defined borders aid visual perception for cognitive impairment)
-  border: '#CCD6CE',         // Sturdy, visible border for cards & inputs
-  borderStrong: '#94A698',   // Enhanced borders for active inputs
-  borderLight: '#E4ECE6',
+  border: '#DDE5DF',         // Sturdy, crisp border for cards & inputs
+  borderStrong: '#A3B5A8',   // Enhanced borders for active inputs
+  borderLight: '#EDF2EE',
 
   // Interactive Target Aids
-  focusRing: '#1E4D38',      // Accessible focus outline
+  focusRing: '#1A4D36',      // Accessible focus outline
   touchFeedback: '#D5E6DC',  // Obvious tap feedback
   disabled: '#A8B3AC',
   disabledSurface: '#E8ECE9',

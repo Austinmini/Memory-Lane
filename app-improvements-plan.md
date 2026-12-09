@@ -58,7 +58,8 @@ Gives households that find bright screens uncomfortable a choice that applies ac
 
 Lets caregivers catch unclear wording or audio before a reminder reaches the person.
 
-- [ ] From the reminder editor, show the card as it will appear on Patient Home and play its audio at the current device volume. Let the caregiver return directly to editing.
+- [x] Preview the unsaved reminder in the caregiver editor using the Patient Home card and its recording or narration.
+- [ ] Verify preview playback on physical devices and confirm closing the preview leaves the draft and scheduled alerts intact.
 
 ## 9. Stay on this photo
 
@@ -90,10 +91,11 @@ Primarily supports store visibility and introduces an interruption, even when ti
 
 ## Release validation
 
-**Release blocker for Move or skip today.** If a caregiver moves or skips a reminder before its usual time and the app stays closed for more than four weeks, alerts on that weekday can lapse until the app reopens.
+**Known iOS limitation accepted for this release on December 3, 2026.** If a caregiver moves or skips a reminder before its usual time and Memory Lane stays closed for more than four weeks, alerts for that routine on the affected weekday can lapse until the app reopens.
 
-- [ ] Fix recurring alerts so the original weekday schedule continues beyond four weeks while the app stays closed.
-- [ ] Verify notification delivery on physical Android and iOS devices for both moving and skipping an occurrence. Confirm the original alert is suppressed today, a moved alert fires at its new time, and the usual alert still fires on the fifth occurrence of that weekday without reopening the app. Complete these checks before shipping.
+- [ ] On a new native Android build, retest moving and skipping a reminder with the phone locked. Verify the original alert is suppressed, the moved alert fires at the new time, and regular delivery resumes the next day.
+- [x] Routine update validated on physical Android and iOS devices, as reported by the user on December 3, 2026. Step 2 covered upgrading with existing routines, locked-phone delivery for moved and skipped reminders, Next up, Read aloud, and Undo after relaunch.
+- [ ] Verify the updated Android scheduler retains the recurring alarm through the fifth occurrence of the affected weekday while the app stays closed.
 
 - [ ] Test a fresh install and an upgrade over the published version on both Android and iOS.
 - [ ] Before upgrading, save a memory, schedule a reminder, and dismiss the guide. After upgrading, verify that the memory remains visible, the reminder fires as scheduled, the app opens in Light, and the guide stays dismissed.

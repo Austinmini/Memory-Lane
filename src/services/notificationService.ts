@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 import { isRunningInExpoGo } from 'expo';
 import * as Notifications from 'expo-notifications';
 import { ReminderRecord } from '../db/types';
-import { ReminderRepository } from '../db/reminderRepository';
+import { localDay, ReminderRepository } from '../db/reminderRepository';
 
 export const REMINDERS_CHANNEL_ID = 'routine_reminders';
 
@@ -192,7 +192,8 @@ export async function scheduleReminderNotification(
     const normal = new Date(now);
     normal.setHours(hour, minute, 0, 0);
     const triggers: Notifications.NotificationTriggerInput[] = [];
-    if (!exception || normal <= now) {
+    const skipAndroidDelivery = Platform.OS === 'android' && !!exception && normal > now;
+    if (!exception || normal <= now || skipAndroidDelivery) {
       triggers.push({ type: Notifications.SchedulableTriggerInputTypes.DAILY, hour, minute, channelId: REMINDERS_CHANNEL_ID });
     } else {
       // Weekly alarms preserve the other six weekdays even while the app is closed.
@@ -209,7 +210,10 @@ export async function scheduleReminderNotification(
     }
     const ids: string[] = [];
     try {
-      for (const trigger of triggers) ids.push(await Notifications.scheduleNotificationAsync({ content, trigger }));
+      const recurringContent = skipAndroidDelivery
+        ? { ...content, data: { ...content.data, memoryLaneSkipDay: localDay() } }
+        : content;
+      for (const trigger of triggers) ids.push(await Notifications.scheduleNotificationAsync({ content: recurringContent, trigger }));
       if (exception?.movedTime) {
         const moved = parseTimeString(exception.movedTime);
         const date = new Date(now);

@@ -41,7 +41,7 @@ const GUIDE_SLIDES: GuideSlide[] = [
         icon: '🕊️',
         title: 'Serene Patient View',
         description:
-          'A tranquil, clutter-free screen for your loved one with clear clock & date orientation, familiar faces, and comforting voice readouts.',
+          'Today shows the date, time, and next reminder. Memories shows familiar photos and stories.',
       },
       {
         icon: '🔒',
@@ -68,7 +68,7 @@ const GUIDE_SLIDES: GuideSlide[] = [
         icon: '🔊',
         title: 'Soothing Voice Narration',
         description:
-          'Tap "Read Story" on any memory card to hear a gentle, patient English voice read the person\'s name, relationship, and story out loud.',
+          'Open Memories and tap "Listen to story" to hear the name, relationship, and story. Use Previous and Next to browse.',
       },
     ],
     tipText: 'Tip: Pin special photos with the ⭐ star so they appear first in the slideshow.',
@@ -98,7 +98,7 @@ const GUIDE_SLIDES: GuideSlide[] = [
           'Uses standard local notifications without high-privilege alarms or battery drain. Zero data ever leaves your device.',
       },
     ],
-    tipText: 'Tip: Tap "✓ Mark Done" to easily track today\'s completed routines.',
+    tipText: 'Tap "Mark as done" after finishing a reminder. Use Undo to correct a tap, or Close for now to leave it pending.',
   },
   {
     badge: 'Tabletop Companion',
@@ -122,7 +122,7 @@ const GUIDE_SLIDES: GuideSlide[] = [
         icon: '📢',
         title: 'Auto-Returning Alerts',
         description:
-          'Routine alerts announce over the photo slideshow with a 60-second auto-return timer so photo playback seamlessly resumes.',
+          'Start the slideshow from Memories. When a reminder appears, use the same controls as in Today.',
       },
     ],
     tipText: 'Tip: Keep your tablet plugged into power on a nightstand for an all-day bedside companion.',
@@ -189,6 +189,8 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
 
             {/* Scrollable Slide Content */}
             <ScrollView
+              key={currentSlideIndex}
+              style={styles.slideScroll}
               contentContainerStyle={styles.scrollContent}
               showsVerticalScrollIndicator={false}
             >
@@ -289,7 +291,7 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
                   accessibilityLabel={isLastSlide ? "Start using Memory Lane" : "Next slide"}
                 >
                   <Text style={styles.nextButtonText}>
-                    {isLastSlide ? '🌿 Start Using Memory Lane' : 'Next →'}
+                    {isLastSlide ? 'Get started' : 'Next →'}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -338,11 +340,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: Spacing.sm,
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.lg,
     paddingBottom: Spacing.sm,
   },
   badgePill: {
+    flexShrink: 1,
+    minWidth: 0,
     backgroundColor: Colors.primaryLight,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.xs,
@@ -356,15 +361,20 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   closeButton: {
-    paddingHorizontal: Spacing.sm,
+    paddingHorizontal: Spacing.xs,
     paddingVertical: Spacing.xs,
     borderRadius: Radius.full,
+    minHeight: 44,
+    justifyContent: 'center',
   },
   closeButtonText: {
     ...Typography.caption,
     color: Colors.textMuted,
     fontWeight: '600',
     fontSize: 14,
+  },
+  slideScroll: {
+    minHeight: 0,
   },
   scrollContent: {
     paddingHorizontal: Spacing.lg,
@@ -484,11 +494,13 @@ const styles = StyleSheet.create({
   actionButtonsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: Spacing.md,
+    alignItems: 'stretch',
+    gap: Spacing.sm,
   },
   backButton: {
-    paddingHorizontal: Spacing.lg,
+    flex: 1,
+    minWidth: 0,
+    paddingHorizontal: Spacing.sm,
     paddingVertical: Spacing.sm,
     minHeight: TouchTargets.minHeight,
     justifyContent: 'center',
@@ -498,11 +510,13 @@ const styles = StyleSheet.create({
     ...Typography.button,
     color: Colors.textSecondary,
     fontSize: 15,
+    textAlign: 'center',
   },
   nextButton: {
     flex: 1,
+    minWidth: 0,
     backgroundColor: Colors.primary,
-    paddingHorizontal: Spacing.lg,
+    paddingHorizontal: Spacing.sm,
     paddingVertical: Spacing.sm,
     borderRadius: Radius.full,
     minHeight: TouchTargets.minHeight,
@@ -522,5 +536,6 @@ const styles = StyleSheet.create({
     color: Colors.textInverse,
     fontSize: 16,
     fontWeight: '700',
+    textAlign: 'center',
   },
 });

@@ -101,9 +101,10 @@ export async function playAudioFile(
     onStart?: () => void;
     onDone?: () => void;
     onError?: (err: any) => void;
-  }
+  },
+  signal?: AbortSignal,
 ): Promise<void> {
-  if (!uri) return;
+  if (!uri || signal?.aborted) return;
 
   // Stop any active TTS and active audio playback first
   await stopTtsSpeaking();
@@ -116,6 +117,7 @@ export async function playAudioFile(
       allowsRecording: false,
     });
 
+    if (signal?.aborted) return;
     const player = createAudioPlayer({ uri });
     activeAudioPlayer = player;
 
@@ -163,8 +165,10 @@ export async function playReminderAudio(
     onDone?: () => void;
     onStopped?: () => void;
     onError?: (err: any) => void;
-  }
+  },
+  signal?: AbortSignal,
 ): Promise<void> {
+  if (signal?.aborted) return;
   // If caregiver recorded their voice, play the custom voice clip
   if (reminder.audioUri && reminder.audioUri.trim().length > 0) {
     try {
@@ -175,9 +179,9 @@ export async function playReminderAudio(
           onDone: callbacks?.onDone,
           onError: async () => {
             // If playing the file failed, fallback to TTS
-            await speakCalmly(reminder.spokenMessage, callbacks);
+            await speakCalmly(reminder.spokenMessage, callbacks, signal);
           },
-        });
+        }, signal);
         return;
       }
     } catch {
@@ -187,7 +191,9 @@ export async function playReminderAudio(
 
   // Fallback to calming TTS voice engine
   const message = reminder.spokenMessage || reminder.title || 'It is time for your scheduled routine.';
-  await speakCalmly(message, callbacks);
+  if (signal?.aborted) return;
+  await stopActiveAudio();
+  await speakCalmly(message, callbacks, signal);
 }
 
 /**
